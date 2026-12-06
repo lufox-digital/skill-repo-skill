@@ -586,6 +586,21 @@ check "commit: a hook that always rejects fails after exactly two attempts" yes 
 check "commit: the permanent rejection is reported to the caller" yes \
     "$(grep -q 'FAIL demo: commit' <<< "$out" && grep -q 'rc=1' <<< "$out" && echo yes || echo no)"
 
+# The retry after a reformatting hook meets the roll's fragment deletions
+# already staged ("D "): re-adding such a path fails with "pathspec did not
+# match", and the retry died before its commit (2026-12-06, two GitLab repos).
+mk_commit_repo "$WORK/commit-fragments" "$REFORMAT_HOOK"
+mkdir -p "$WORK/commit-fragments/changelog.d"
+printf -- '- an entry\n' > "$WORK/commit-fragments/changelog.d/x.changed.md"
+( cd "$WORK/commit-fragments" && git add changelog.d \
+    && git commit -q --no-verify -m fragment -- changelog.d )
+rm "$WORK/commit-fragments/changelog.d/x.changed.md"
+out=$(fr_commit_allowlisted demo "$WORK/commit-fragments" 1.1.0 2>&1; echo "rc=$?")
+check "commit: retry with staged fragment deletions commits" yes \
+    "$(grep -q 'COMMIT EXIT (2): 0' <<< "$out" && grep -q 'rc=0' <<< "$out" && echo yes || echo no)"
+check "commit: the fragment deletion is in the bump commit" "D	changelog.d/x.changed.md" \
+    "$(git -C "$WORK/commit-fragments" show --name-status --format= HEAD | grep changelog.d)"
+
 # --- the roll deletes changelog.d/ fragments; the bump commit carries that ---
 mk_frag_repo() { # DIR FILE — a bump repo whose base commit holds FILE, now deleted
     mk_commit_repo "$1" '#!/bin/sh

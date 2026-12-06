@@ -1017,7 +1017,7 @@ fr_stage_allowlisted() { # REPO WT — stage every pending path, refusing anythi
     # outside the version surfaces; -z parsing (paths with spaces exist in the
     # fleet), no add -A ever
     local repo="$1" wt="$2"
-    local entry status path
+    local entry status path n=0
     local paths=()
     while IFS= read -r -d '' entry; do
         [[ -n "$entry" ]] || continue
@@ -1033,10 +1033,18 @@ fr_stage_allowlisted() { # REPO WT — stage every pending path, refusing anythi
             echo "FAIL $repo: unexpected change outside the version surfaces: $path"
             return 1
         fi
+        n=$((n + 1))
+        # An entry already staged with a clean worktree column needs no add.
+        # The commit retry meets exactly that: the first pass staged the
+        # roll's fragment deletions ("D "), and `git add -- <path>` on a path
+        # gone from both index and worktree fails with "pathspec did not
+        # match", so the retry died before its commit (2026-12-06:
+        # it-maintenance-skill v2.5.0, netresearch-jira-skill v3.0.8).
+        [[ "${status:1:1}" == " " ]] && continue
         paths+=("$path")
     done < <(git -C "$wt" status --porcelain -z)
-    [[ "${#paths[@]}" -gt 0 ]] || { echo "FAIL $repo: nothing to commit after bump"; return 1; }
-    git -C "$wt" add -- "${paths[@]}"
+    [[ "$n" -gt 0 ]] || { echo "FAIL $repo: nothing to commit after bump"; return 1; }
+    [[ "${#paths[@]}" -eq 0 ]] || git -C "$wt" add -- "${paths[@]}"
 }
 
 fr_trailer_args() { # ARRAY_NAME — fill with --trailer args from FR_COMMIT_TRAILERS
