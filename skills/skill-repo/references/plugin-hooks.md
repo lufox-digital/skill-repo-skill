@@ -144,10 +144,12 @@ only the start: a typed prompt can carry a pasted tag further in. Keep the term 
 tests driven by the plugin's `eval_queries.json`, and add a positive case for
 every veto: a veto such as "brand new" silently drops "build a brand new
 landing page". The hook runs in every session of everyone who installs the plugin. Before
-release, run `is_ui_prompt` (or its equivalent) over the user turns of the
-stored transcripts in `~/.claude/projects/*/*.jsonl`, read every match that
-is no task for the agent, and add each one as a negative case to
-`eval_queries.json`.
+release, run `is_ui_prompt` (or its equivalent) over the typed prompts in the
+stored transcripts `~/.claude/projects/*/*.jsonl`. A typed prompt is a record
+with `"type": "user"`, without `isMeta: true` and without a `tool_result`
+block, whose `message.content` is a string or holds only `text` blocks; most
+`user` records are tool results. Read every match that is no task for the
+agent, and add each one as a negative case to `eval_queries.json`.
 
 Naming, also measured on 2026-12-09:
 
