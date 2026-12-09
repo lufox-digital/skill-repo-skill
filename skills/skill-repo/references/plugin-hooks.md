@@ -16,6 +16,7 @@ and a live session (2026-09).
 - Plain stdout does not reach the model
 - Start the hook script
 - Verify live, not only in unit tests
+- Route requests to a plugin agent
 
 ## Pick the event that fires
 
@@ -117,3 +118,51 @@ claude -p --plugin-dir <checkout> --allowedTools Bash \
 `NONE` means the hook is dead, whatever its tests say. Repeat once after
 installing from the marketplace, since `${CLAUDE_PLUGIN_ROOT}` then points
 into the plugin cache.
+
+## Route requests to a plugin agent
+
+An agent's `description` alone rarely makes the main loop delegate to it.
+Measured on 2026-12-09 for the `ui-engineer` agent of coding-ai/ui-agent,
+with paired `claude -p --plugin-dir` runs over 12 UI and 8 non-UI prompts:
+
+| Arm | UI prompts delegated | Non-UI prompts delegated |
+|---|---|---|
+| description only | 0 of 12 | 0 of 8 |
+| description with "Use proactively" | 1 of 12 | 0 of 8 |
+| `UserPromptSubmit` hint hook | 11 of 12 | 0 of 8 |
+
+The hook matches a term list against the prompt and returns
+`additionalContext` that asks for the Agent tool with the agent's
+`subagent_type` as the first call. The hint tells the model to skip a
+prompt that asks for no work (a question for information, a complaint, a
+mention), the agent's own session and an explicit "do not delegate". A task
+phrased as a question ("Can you build a landing page?") still gets the hint. The hook skips a
+prompt whose start, after leading whitespace, is one of the turns the harness
+or another tool injects: `<task-notification`, `<local-command-`,
+`<command-`, `<system-reminder`, `<teammate-message`, "Another Claude
+session sent a message" and "The plannotator plugin sent a message". Without
+that check a completion notice that mentions CSS starts another agent. Check
+only the start: a typed prompt can carry a pasted tag further in. Keep the term list under unit
+tests driven by the plugin's `eval_queries.json`, and add a positive case for
+every veto: a veto such as "brand new" silently drops "build a brand new
+landing page". The hook runs in every session of everyone who installs the plugin. Before
+release, run `is_ui_prompt` (or its equivalent) over the typed prompts in the
+stored transcripts `~/.claude/projects/*/*.jsonl`. A typed prompt is a record
+with `"type": "user"`, without `isMeta: true`, without
+`isCompactSummary: true` and without a `tool_result` block. Take its `message.content` if it is a string, else the text of its
+`text` blocks; a prompt with a pasted screenshot also holds `image` blocks.
+Most `user` records are tool results. Read every match that is no task for the
+agent, and add each one as a negative case to `eval_queries.json`.
+
+Naming, also measured on 2026-12-09:
+
+- A plugin agent is `<plugin>:<agent>`, for the Agent tool's
+  `subagent_type` and for `claude --agent ui-agent:ui-engineer` alike.
+- The agent's `skills:` frontmatter loads its skills into the context only
+  when the agent runs as a subagent. Started with `claude --agent`, it must
+  load them with the Skill tool; say so in the agent's prompt. The frontmatter
+  names the plugin's own skills bare, as `ui-engineer` does with
+  `skills: [ui-workflow]`.
+- In a Skill tool call and in skill text, a plugin skill is
+  `<plugin>:<skill>`. A bare name there resolves only where a personal copy
+  of the skill exists, so write the prefixed form.

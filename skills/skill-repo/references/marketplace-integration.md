@@ -111,6 +111,34 @@ skills-directory route.
 2. Verify the source repository is public and `.claude-plugin/plugin.json` is valid.
 3. Refresh the marketplace on the client (`/plugin marketplace update`).
 
+### Plugin fails to load after install
+
+By default Claude Code installs a dependency only from the marketplace of the
+plugin that declares it. A dependency from another marketplace
+(`"name@marketplace"`, or an object with a `marketplace` field, in
+`dependencies`) installs only when one of two
+conditions holds
+([plugin dependencies](https://code.claude.com/docs/en/plugin-dependencies)):
+
+- The root marketplace's `marketplace.json` lists the other marketplace in
+  `allowCrossMarketplaceDependenciesOn`. The root marketplace hosts the
+  plugin the user installs.
+- The user already has the dependency installed and enabled at the same
+  scope.
+
+Otherwise the result depends on where the dependency is declared. A
+dependency in the plugin's marketplace entry makes `claude plugin install`
+refuse the install. A dependency in `.claude-plugin/plugin.json` lets the
+install finish without it, and `claude plugin list` then shows the plugin as
+`failed to load` (measured 2026-12-09 on an empty `CLAUDE_CONFIG_DIR`).
+
+For a dependency the plugin needs, add the other marketplace to
+`allowCrossMarketplaceDependenciesOn` in the marketplace that lists the
+plugin. Never declare `dependencies` in the root `plugin.json`: it is a Claude-only
+key that the closed schema there rejects. Use `.claude-plugin/plugin.json` or
+the plugin's marketplace entry; the marketplace entry fails at install time,
+which is easier to notice than `failed to load`.
+
 ### Outdated content or version
 
 The client reads plugin content and version from the skill repository. First confirm that the skill repository released the change with a raised `.claude-plugin/plugin.json` version; then update the plugin on the client. Only the catalogue fields (description, category, value type) live in the marketplace and need a marketplace PR.
