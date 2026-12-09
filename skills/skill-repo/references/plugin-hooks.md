@@ -133,8 +133,10 @@ with paired `claude -p --plugin-dir` runs over 12 UI and 8 non-UI prompts:
 
 The hook matches a term list against the prompt and returns
 `additionalContext` that asks for the Agent tool with the agent's
-`subagent_type` as the first call. The hint has to exclude questions, the
-agent's own session and an explicit "do not delegate". The hook skips a
+`subagent_type` as the first call. The hint tells the model to skip a
+prompt that asks for no work (a question for information, a complaint, a
+mention), the agent's own session and an explicit "do not delegate". A task
+phrased as a question ("Can you build a landing page?") still gets the hint. The hook skips a
 prompt whose start, after leading whitespace, is one of the turns the harness
 or another tool injects: `<task-notification`, `<local-command-`,
 `<command-`, `<system-reminder`, `<teammate-message`, "Another Claude
@@ -147,8 +149,9 @@ landing page". The hook runs in every session of everyone who installs the plugi
 release, run `is_ui_prompt` (or its equivalent) over the typed prompts in the
 stored transcripts `~/.claude/projects/*/*.jsonl`. A typed prompt is a record
 with `"type": "user"`, without `isMeta: true` and without a `tool_result`
-block, whose `message.content` is a string or holds only `text` blocks; most
-`user` records are tool results. Read every match that is no task for the
+block. Take its `message.content` if it is a string, else the text of its
+`text` blocks; a prompt with a pasted screenshot also holds `image` blocks.
+Most `user` records are tool results. Read every match that is no task for the
 agent, and add each one as a negative case to `eval_queries.json`.
 
 Naming, also measured on 2026-12-09:

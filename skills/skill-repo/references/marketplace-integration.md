@@ -113,15 +113,28 @@ skills-directory route.
 
 ### Plugin fails to load after install
 
-`claude plugin list` shows `failed to load` when the `dependencies` key of a
-plugin's `.claude-plugin/plugin.json` names a plugin that is not installed.
-Claude Code installs dependencies only from the marketplace the plugin itself comes from; for a plugin of another
-marketplace it reports that no marketplace you have added lists it, and the
-whole plugin stays disabled (measured 2026-12-09 on an empty
-`CLAUDE_CONFIG_DIR`). Declare only same-marketplace plugins as dependencies,
-and only in `.claude-plugin/plugin.json`: `dependencies` is a Claude-only key
-that the closed schema of the root `plugin.json` rejects. Name the plugins of
-other marketplaces as optional in the README, with their install command.
+By default Claude Code installs a dependency only from the marketplace of the
+plugin that declares it. A dependency from another marketplace
+(`"name@marketplace"` in `dependencies`) installs only when one of two
+conditions holds
+([plugin dependencies](https://code.claude.com/docs/en/plugin-dependencies)):
+
+- The root marketplace's `marketplace.json` lists the other marketplace in
+  `allowCrossMarketplaceDependenciesOn`. The root marketplace hosts the
+  plugin the user installs.
+- The user already has the dependency installed and enabled at the same
+  scope.
+
+Otherwise the result depends on where the dependency is declared. A
+dependency in the plugin's marketplace entry makes `claude plugin install`
+refuse the install. A dependency in `.claude-plugin/plugin.json` lets the
+install finish without it, and `claude plugin list` then shows the plugin as
+`failed to load` (measured 2026-12-09 on an empty `CLAUDE_CONFIG_DIR`).
+
+For a dependency the plugin needs, add the other marketplace to
+`allowCrossMarketplaceDependenciesOn` in the marketplace that lists the
+plugin. Declare `dependencies` only in `.claude-plugin/plugin.json`: it is a
+Claude-only key that the closed schema of the root `plugin.json` rejects.
 
 ### Outdated content or version
 
