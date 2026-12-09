@@ -115,7 +115,8 @@ skills-directory route.
 
 By default Claude Code installs a dependency only from the marketplace of the
 plugin that declares it. A dependency from another marketplace
-(`"name@marketplace"` in `dependencies`) installs only when one of two
+(`"name@marketplace"`, or an object with a `marketplace` field, in
+`dependencies`) installs only when one of two
 conditions holds
 ([plugin dependencies](https://code.claude.com/docs/en/plugin-dependencies)):
 
@@ -133,8 +134,10 @@ install finish without it, and `claude plugin list` then shows the plugin as
 
 For a dependency the plugin needs, add the other marketplace to
 `allowCrossMarketplaceDependenciesOn` in the marketplace that lists the
-plugin. Declare `dependencies` only in `.claude-plugin/plugin.json`: it is a
-Claude-only key that the closed schema of the root `plugin.json` rejects.
+plugin. Never declare `dependencies` in the root `plugin.json`: it is a Claude-only
+key that the closed schema there rejects. Use `.claude-plugin/plugin.json` or
+the plugin's marketplace entry; the marketplace entry fails at install time,
+which is easier to notice than `failed to load`.
 
 ### Outdated content or version
 

@@ -148,8 +148,8 @@ every veto: a veto such as "brand new" silently drops "build a brand new
 landing page". The hook runs in every session of everyone who installs the plugin. Before
 release, run `is_ui_prompt` (or its equivalent) over the typed prompts in the
 stored transcripts `~/.claude/projects/*/*.jsonl`. A typed prompt is a record
-with `"type": "user"`, without `isMeta: true` and without a `tool_result`
-block. Take its `message.content` if it is a string, else the text of its
+with `"type": "user"`, without `isMeta: true`, without
+`isCompactSummary: true` and without a `tool_result` block. Take its `message.content` if it is a string, else the text of its
 `text` blocks; a prompt with a pasted screenshot also holds `image` blocks.
 Most `user` records are tool results. Read every match that is no task for the
 agent, and add each one as a negative case to `eval_queries.json`.
