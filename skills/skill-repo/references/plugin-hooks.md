@@ -16,6 +16,7 @@ and a live session (2026-09).
 - Plain stdout does not reach the model
 - Start the hook script
 - Verify live, not only in unit tests
+- Route requests to a plugin agent
 
 ## Pick the event that fires
 
@@ -117,3 +118,38 @@ claude -p --plugin-dir <checkout> --allowedTools Bash \
 `NONE` means the hook is dead, whatever its tests say. Repeat once after
 installing from the marketplace, since `${CLAUDE_PLUGIN_ROOT}` then points
 into the plugin cache.
+
+## Route requests to a plugin agent
+
+An agent's `description` alone rarely makes the main loop delegate to it.
+Measured on 2026-12-09 for the `ui-engineer` agent of coding-ai/ui-agent,
+with paired `claude -p --plugin-dir` runs over 12 UI and 8 non-UI prompts:
+
+| Arm | UI prompts delegated | Non-UI prompts delegated |
+|---|---|---|
+| description only | 0 of 12 | 0 of 8 |
+| description with "Use proactively" | 1 of 12 | 0 of 8 |
+| `UserPromptSubmit` hint hook | 11 of 12 | 0 of 8 |
+
+The hook matches a term list against the prompt and returns
+`additionalContext` that asks for the Agent tool with the agent's
+`subagent_type` as the first call. The hint has to exclude questions, the
+agent's own session and an explicit "do not delegate", and the term list
+needs a skip list for harness-injected turns (`<task-notification`,
+`<local-command-`, `<system-reminder`), because a completion notice that
+mentions CSS otherwise starts another agent. Keep the term list under unit
+tests driven by the plugin's `eval_queries.json`, and add a positive case for
+every veto: a veto such as "brand new" silently drops "build a brand new
+landing page". The hook runs in every session of everyone who installs the
+plugin, so measure its match rate over stored prompts before release.
+
+Naming, also measured on 2026-12-09:
+
+- A plugin agent is `<plugin>:<agent>`, for the Agent tool's
+  `subagent_type` and for `claude --agent ui-agent:ui-engineer` alike.
+- The agent's `skills:` frontmatter preloads its skills only when it runs as
+  a subagent. Started with `claude --agent`, it must load them with the Skill
+  tool; say so in the agent's prompt.
+- Plugin skills resolve as `<plugin>:<skill>`. A bare name resolves only
+  where a personal copy of the skill exists, so write the prefixed form in
+  skill text.

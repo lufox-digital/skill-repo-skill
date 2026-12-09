@@ -111,6 +111,16 @@ skills-directory route.
 2. Verify the source repository is public and `.claude-plugin/plugin.json` is valid.
 3. Refresh the marketplace on the client (`/plugin marketplace update`).
 
+### Plugin fails to load after install
+
+`claude plugin list` shows `failed to load` when a plugin's `dependencies`
+names a plugin that is not installed. Claude Code installs dependencies only
+from the marketplace the plugin itself comes from; for a plugin of another
+marketplace it reports that no marketplace you have added lists it, and the
+whole plugin stays disabled (measured 2026-12-09 on an empty
+`CLAUDE_CONFIG_DIR`). Declare only same-marketplace plugins as dependencies,
+and name the others as optional in the README with their install command.
+
 ### Outdated content or version
 
 The client reads plugin content and version from the skill repository. First confirm that the skill repository released the change with a raised `.claude-plugin/plugin.json` version; then update the plugin on the client. Only the catalogue fields (description, category, value type) live in the marketplace and need a marketplace PR.
