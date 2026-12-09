@@ -113,13 +113,15 @@ skills-directory route.
 
 ### Plugin fails to load after install
 
-`claude plugin list` shows `failed to load` when a plugin's `dependencies`
-names a plugin that is not installed. Claude Code installs dependencies only
-from the marketplace the plugin itself comes from; for a plugin of another
+`claude plugin list` shows `failed to load` when the `dependencies` key of a
+plugin's `.claude-plugin/plugin.json` names a plugin that is not installed.
+Claude Code installs dependencies only from the marketplace the plugin itself comes from; for a plugin of another
 marketplace it reports that no marketplace you have added lists it, and the
 whole plugin stays disabled (measured 2026-12-09 on an empty
 `CLAUDE_CONFIG_DIR`). Declare only same-marketplace plugins as dependencies,
-and name the others as optional in the README with their install command.
+and only in `.claude-plugin/plugin.json`: `dependencies` is a Claude-only key
+that the closed schema of the root `plugin.json` rejects. Name the plugins of
+other marketplaces as optional in the README, with their install command.
 
 ### Outdated content or version
 

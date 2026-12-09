@@ -134,22 +134,30 @@ with paired `claude -p --plugin-dir` runs over 12 UI and 8 non-UI prompts:
 The hook matches a term list against the prompt and returns
 `additionalContext` that asks for the Agent tool with the agent's
 `subagent_type` as the first call. The hint has to exclude questions, the
-agent's own session and an explicit "do not delegate", and the term list
-needs a skip list for harness-injected turns (`<task-notification`,
-`<local-command-`, `<system-reminder`), because a completion notice that
-mentions CSS otherwise starts another agent. Keep the term list under unit
+agent's own session and an explicit "do not delegate". The hook skips a
+prompt whose start, after leading whitespace, is one of the turns the harness
+or another tool injects: `<task-notification`, `<local-command-`,
+`<command-`, `<system-reminder`, `<teammate-message`, "Another Claude
+session sent a message" and "The plannotator plugin sent a message". Without
+that check a completion notice that mentions CSS starts another agent. Check
+only the start: a typed prompt can carry a pasted tag further in. Keep the term list under unit
 tests driven by the plugin's `eval_queries.json`, and add a positive case for
 every veto: a veto such as "brand new" silently drops "build a brand new
-landing page". The hook runs in every session of everyone who installs the
-plugin, so measure its match rate over stored prompts before release.
+landing page". The hook runs in every session of everyone who installs the plugin. Before
+release, run `is_ui_prompt` (or its equivalent) over the user turns of the
+stored transcripts in `~/.claude/projects/*/*.jsonl`, read every match that
+is no task for the agent, and add each one as a negative case to
+`eval_queries.json`.
 
 Naming, also measured on 2026-12-09:
 
 - A plugin agent is `<plugin>:<agent>`, for the Agent tool's
   `subagent_type` and for `claude --agent ui-agent:ui-engineer` alike.
-- The agent's `skills:` frontmatter preloads its skills only when it runs as
-  a subagent. Started with `claude --agent`, it must load them with the Skill
-  tool; say so in the agent's prompt.
-- Plugin skills resolve as `<plugin>:<skill>`. A bare name resolves only
-  where a personal copy of the skill exists, so write the prefixed form in
-  skill text.
+- The agent's `skills:` frontmatter loads its skills into the context only
+  when the agent runs as a subagent. Started with `claude --agent`, it must
+  load them with the Skill tool; say so in the agent's prompt. The frontmatter
+  names the plugin's own skills bare, as `ui-engineer` does with
+  `skills: [ui-workflow]`.
+- In a Skill tool call and in skill text, a plugin skill is
+  `<plugin>:<skill>`. A bare name there resolves only where a personal copy
+  of the skill exists, so write the prefixed form.
