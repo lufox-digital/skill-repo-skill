@@ -97,7 +97,7 @@ Callers: `validate.yml`, `release.yml` (here); `auto-merge-deps.yml` (`lufox-dig
 
 ## Releasing
 
-Bump root `plugin.json` → sync → PR → merge → pull main → verify parity → signed tag → push → monitor Release → update the local installation (`claude plugin marketplace update <marketplace>`, `claude plugin update <name>@<marketplace>`, restart). **Tag only after bump PR merges.** In a repo with `changelog.d/`, a feature PR writes a fragment there, never `CHANGELOG.md`; the bump's roll collects it. Multi-repo (>3) needs dry-run + approval; 0.x → 1.0.0 goes through `STABILIZE` rows, not retyped plans. Never edit installed paths — [release-discipline](references/release-discipline.md).
+Bump root `plugin.json` → sync → PR → merge → pull main → verify parity → signed tag → push → monitor Release → update the local installation (marketplace: `claude plugin marketplace update <marketplace>`, `claude plugin update <name>@<marketplace>`, restart; other methods: [installation-methods](references/installation-methods.md)). **Tag only after bump PR merges.** In a repo with `changelog.d/`, a feature PR writes a fragment there, never `CHANGELOG.md`; the bump's roll collects it. Multi-repo (>3) needs dry-run + approval; 0.x → 1.0.0 goes through `STABILIZE` rows, not retyped plans. Never edit installed paths — [release-discipline](references/release-discipline.md).
 
 ## Installation
 
