@@ -188,7 +188,7 @@ RIGHT: open bump PR → merge → pull main → git tag -s v1.2.4 → git push
 
 ## After the release: update the local installation
 
-A published release does not reach the installation on your machine by itself. A third-party marketplace does not refresh automatically, and `claude plugin update` alone reads the cached catalogue, so run both commands, then restart Claude Code (`plugin update` reports "restart required to apply"):
+A published release does not reach the installation on your machine by itself. A third-party marketplace does not refresh automatically, and `claude plugin update` alone reads the cached catalogue, so run both commands, then restart Claude Code (`claude plugin update --help`: "restart required to apply"):
 
 ```bash
 claude plugin marketplace update <marketplace>
