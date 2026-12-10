@@ -7,6 +7,7 @@
 
 - Fleet sweeps: use the shipped driver, do not hand-write a new one
 - Canonical Order: Bump PR Merged → Tag Pushed
+- After the release: update the local installation
 - Choosing the version step
 - Pre-Release Version-Parity Check
 - Changelog Rollover in the Bump Commit
@@ -184,6 +185,18 @@ ran as a second batch while the first batch's `finish` held the lock.)
 WRONG: git tag -s v1.2.4 → git push → open bump PR
 RIGHT: open bump PR → merge → pull main → git tag -s v1.2.4 → git push
 ```
+
+## After the release: update the local installation
+
+A published release does not reach the installation on your machine by itself. For a marketplace installation: a third-party marketplace does not refresh automatically, and `claude plugin update` alone reads the cached catalogue, so run both commands, then restart Claude Code (`claude plugin update --help`: "restart required to apply"):
+
+```bash
+claude plugin marketplace update <marketplace>
+claude plugin update <name>@<marketplace>
+claude plugin list    # confirm the new version is installed
+```
+
+Until then the session runs the previous version, and a check against the released behaviour measures the old copy. Other installation methods update their own way, for example `git pull` for a skills-directory installation ([installation-methods](installation-methods.md#method-2-skills-directory-no-marketplace-claude-code-21157)). The same two commands move an installation of a relocated skill (same plugin name, new repository) to its new source ([skill-retirement](skill-retirement.md#relocation-the-skill-moves-to-another-repository)).
 
 ## Choosing the version step
 
