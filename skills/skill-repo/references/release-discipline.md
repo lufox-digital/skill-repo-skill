@@ -196,7 +196,7 @@ claude plugin update <name>@<marketplace>
 claude plugin list    # confirm the new version is installed
 ```
 
-Until then the session runs the previous version, and a check against the released behaviour measures the old copy. The same two commands move an installation to a retired skill's successor ([skill-retirement](skill-retirement.md)).
+Until then the session runs the previous version, and a check against the released behaviour measures the old copy. The same two commands move an installation of a relocated skill (same plugin name, new repository) to its new source ([skill-retirement](skill-retirement.md#relocation-the-skill-moves-to-another-repository)).
 
 ## Choosing the version step
 
