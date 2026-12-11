@@ -139,8 +139,9 @@ does every directory on `PATH`.
 forms above: `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline]` or
 `uv python find`, followed directly by `--directory "${CLAUDE_PLUGIN_ROOT}"` or a
 directory below it. Every other `uv` in a hook command is an error, and so is
-a hook that starts a script whose shebang calls uv. It does not see a `uv`
-that a shell script started by the hook runs.
+a hook that starts a script whose shebang calls uv, unless that script is the
+argument directly after such a `uv run`. It does not see a `uv` that a shell
+script started by the hook runs.
 
 ## Verify live, not only in unit tests
 

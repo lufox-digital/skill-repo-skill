@@ -170,16 +170,22 @@ if not skill and hooks.is_file():
         if len(UV_WORD.findall(cmd)) != len(SAFE_UV.findall(cmd)):
             return True
         # A script started directly runs its shebang, `uv run --script`, in
-        # the session's directory.
-        if not UV_WORD.search(cmd):
-            for rel in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"']+)", cmd):
-                target = repo / rel
-                try:
-                    first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
-                except OSError:
-                    continue
-                if first.startswith("#!") and UV_WORD.search(first):
-                    return True
+        # the session's directory. A script with a uv shebang is safe only as
+        # the argument that directly follows a canonical `uv run`.
+        safe = list(SAFE_UV.finditer(cmd))
+        run_ends = {len(cmd[: m.end()].rstrip(" \"'")) for m in safe if " uv run" in m.group(0)}
+        for ref in re.finditer(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"']+)", cmd):
+            if any(m.start() <= ref.start() < m.end() for m in safe):
+                continue  # the --directory value of a canonical call
+            target = repo / ref.group(1)
+            try:
+                first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+            except OSError:
+                continue
+            if not (first.startswith("#!") and UV_WORD.search(first)):
+                continue
+            if len(cmd[: ref.start()].rstrip(" \"'")) not in run_ends:
+                return True
         return False
 
     try:
