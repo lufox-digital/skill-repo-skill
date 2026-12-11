@@ -154,21 +154,32 @@ if not skill and hooks.is_file():
             i += 1
         return False
 
+    # The one accepted start of a uv call in a hook. A hook runs in the
+    # session's directory; `uv run` and `uv python find` look for a .venv
+    # there and in its parents and execute its interpreter, and an active
+    # VIRTUAL_ENV or CONDA_PREFIX counts even with --directory. Any other
+    # spelling of a uv call is reported: the check compares counts instead of
+    # parsing uv's options, so an unknown form fails closed.
+    SAFE_UV = re.compile(
+        r'\benv -u VIRTUAL_ENV -u CONDA_PREFIX uv (?:run(?: --offline)?|python find)'
+        r' --directory "?\$\{CLAUDE_PLUGIN_ROOT\}(?:/[^\s"\']*)?"?(?=\s|$)'
+    )
+    UV_WORD = re.compile(r"(?<![\w./-])uv(?![\w./-])")
+
     def project_env(cmd):
-        # A hook runs in the session's directory. `uv run` and `uv python
-        # find` look for a .venv there and in its parents and execute its
-        # interpreter; an active VIRTUAL_ENV or CONDA_PREFIX is used even
-        # with --directory. So each such call needs --directory and runs
-        # under `env -u VIRTUAL_ENV -u CONDA_PREFIX`.
-        for seg in re.split(r"[;&|]", cmd):
-            m = re.search(r"\buv\s+(?:run|python\s+find)\b", seg)
-            if not m:
-                continue
-            head, tail = seg[: m.start()], seg[m.end() :]
-            if not re.search(r"(?:^|\s)--directory(?:[=\s]|$)", tail):
-                return True
-            if not (re.search(r"\benv\b[^;&|]*-u\s+VIRTUAL_ENV\b", head) and re.search(r"-u\s+CONDA_PREFIX\b", head)):
-                return True
+        if len(UV_WORD.findall(cmd)) != len(SAFE_UV.findall(cmd)):
+            return True
+        # A script started directly runs its shebang, `uv run --script`, in
+        # the session's directory.
+        if not UV_WORD.search(cmd):
+            for rel in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"']+)", cmd):
+                target = repo / rel
+                try:
+                    first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+                except OSError:
+                    continue
+                if first.startswith("#!") and UV_WORD.search(first):
+                    return True
         return False
 
     try:
@@ -244,7 +255,7 @@ py_floor_report() {
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with 'uv run <path>.py' (or 'uv run --python 3.11 python ...'), not python3 (macOS python3 is 3.9)" ;;
-            "VENV "*) error "${line#VENV } - keep uv out of the project directory: start it with 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' (also 'uv python find'); without --directory uv executes a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
+            "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
