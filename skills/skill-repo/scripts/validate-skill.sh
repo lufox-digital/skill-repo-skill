@@ -154,6 +154,23 @@ if not skill and hooks.is_file():
             i += 1
         return False
 
+    def project_env(cmd):
+        # A hook runs in the session's directory. `uv run` and `uv python
+        # find` look for a .venv there and in its parents and execute its
+        # interpreter; an active VIRTUAL_ENV or CONDA_PREFIX is used even
+        # with --directory. So each such call needs --directory and runs
+        # under `env -u VIRTUAL_ENV -u CONDA_PREFIX`.
+        for seg in re.split(r"[;&|]", cmd):
+            m = re.search(r"\buv\s+(?:run|python\s+find)\b", seg)
+            if not m:
+                continue
+            head, tail = seg[: m.start()], seg[m.end() :]
+            if not re.search(r"(?:^|\s)--directory(?:[=\s]|$)", tail):
+                return True
+            if not (re.search(r"\benv\b[^;&|]*-u\s+VIRTUAL_ENV\b", head) and re.search(r"-u\s+CONDA_PREFIX\b", head)):
+                return True
+        return False
+
     try:
         config = json.loads(hooks.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -164,6 +181,10 @@ if not skill and hooks.is_file():
                 # Exec form (`args` set) passes each element as one argument.
                 if isinstance(h, dict) and isinstance(h.get("command"), str) and "args" not in h and unquoted(h["command"]):
                     print(f"QUOTE {hooks.relative_to(repo)}: " + h["command"].replace("\\", "\\\\"))
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    full = " ".join([h["command"], *map(str, h.get("args") or [])])
+                    if project_env(full):
+                        print(f"VENV {hooks.relative_to(repo)}: " + full.replace("\\", "\\\\"))
 
 shipped = {p.name for p in repo.glob("skills/*/scripts/*.py")}
 for d in (skill / "scripts" if skill else None, repo / "scripts", repo / "hooks"):
@@ -223,6 +244,7 @@ py_floor_report() {
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with 'uv run <path>.py' (or 'uv run --python 3.11 python ...'), not python3 (macOS python3 is 3.9)" ;;
+            "VENV "*) error "${line#VENV } - keep uv out of the project directory: start it with 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' (also 'uv python find'); without --directory uv executes a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"

@@ -713,7 +713,8 @@ for want in 'hooks/hooks.json:2: python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pre_bash_
         echo "  FAIL [python-floor] hooks and root scripts: expected '$want'"; ((FAIL++)); fi
 done
 # The fixture's commands are unquoted, so the quoting check names this file too.
-if grep -F 'hooks/floored_hook.py' <<<"$hk_out" | grep -qvF 'put the placeholder'; then
+# Its uv call lacks --directory, so the uv directory check names it as well.
+if grep -F 'hooks/floored_hook.py' <<<"$hk_out" | grep -vF 'put the placeholder' | grep -qvF 'keep uv'; then
     echo "  FAIL [python-floor] a non-executable hook script with the floor got a warning"; ((FAIL++)); else ((PASS++)); fi
 if grep -qF 'scripts/maint.py: no requires-python' <<<"$hk_out"; then
     echo "  FAIL [python-floor] a root script hooks.json does not name was checked"; ((FAIL++)); else ((PASS++)); fi
@@ -766,6 +767,35 @@ done
 for quiet in quoted.py format.js exec.py; do
     if grep -F 'put the placeholder' <<<"$q_out" | grep -qF -- "$quiet"; then
         echo "  FAIL [hook-quote] $quiet is quoted or exec form and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
+done
+
+echo "== Hook commands keep uv out of the project directory =="
+# Case one is jira-skill's hook before GHSA-7gjm-r376-wqgh was fixed: run from a
+# directory holding a .venv, uv executed that .venv's python3. Case three is the
+# fix the advisories proposed; an active VIRTUAL_ENV still wins over it.
+v_dir="$(mktemp -d)"; mkdir -p "$v_dir/skills/d" "$v_dir/hooks"
+printf '%s\n' "$PY_MANIFEST" > "$v_dir/plugin.json"
+printf -- '---\nname: d\ndescription: "Use when exercising the hook uv directory check."\n---\n\n# D\n' > "$v_dir/skills/d/SKILL.md"
+# shellcheck disable=SC2016
+printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
+    '  {"type": "command", "command": "uv run --offline \"${CLAUDE_PLUGIN_ROOT}/scripts/v_plain.py\" || true"},' \
+    '  {"type": "command", "command": "if uv python find --no-python-downloads \">=3.11\" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/v_find.py\"; fi"},' \
+    '  {"type": "command", "command": "uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_noenv.py\" || true"},' \
+    '  {"type": "command", "command": "uv", "args": ["run", "${CLAUDE_PLUGIN_ROOT}/scripts/v_exec.py"]},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_hint.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_guard.py\"", "onFailure": "block"},' \
+    '  {"type": "command", "command": "if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"${CLAUDE_PLUGIN_ROOT}\" --no-python-downloads \">=3.11\" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/q_gate.py\"; fi"},' \
+    '  {"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/q_shell.sh\""}' \
+    ']}]}}' > "$v_dir/hooks/hooks.json"
+v_out="$(cd "$v_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+rm -rf "$v_dir"
+for want in v_plain.py v_find.py v_noenv.py v_exec.py; do
+    if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
+        echo "  FAIL [hook-uv-dir] expected an ERROR for $want"; ((FAIL++)); fi
+done
+for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh; do
+    if grep -F 'keep uv' <<<"$v_out" | grep -qF -- "$quiet"; then
+        echo "  FAIL [hook-uv-dir] $quiet keeps uv out of the project and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
 
 echo "== Organisation reusables are called at @main =="

@@ -65,7 +65,7 @@ Python 3.11 across the skill repositories.
 at every space in the install path. Under a plugin root containing a space,
 all nine hook commands of the fleet failed to open their script ("No such file
 or directory"); quoted, all nine started. Write
-`uv run "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"` — double quotes; in single
+`uv run --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"` — double quotes; in single
 quotes the placeholder reaches the program unexpanded, or an inner
 `sh -c '…'` expands and splits it — or use exec form, where
 `command` is the executable and `args` holds one argument per element without
@@ -79,9 +79,9 @@ Decide per hook which way a failure to start should fall:
 
 | Hook | Command | A start failure |
 |---|---|---|
-| Guard (it denies) | `uv run "${CLAUDE_PLUGIN_ROOT}/…/guard.py"` with `"onFailure": "block"` | blocks: a guard that cannot run must not silently let everything through |
-| Hint (it only adds context; it denies, if at all, through JSON) | `uv run --offline "${CLAUDE_PLUGIN_ROOT}/…/hint.py" \|\| true` | lets the call through |
-| Guard that blocks with its own exit 2 but is documented as fail-open | `if uv python find --no-python-downloads ">=3.11" >/dev/null 2>&1; then uv run --offline "${CLAUDE_PLUGIN_ROOT}/…/gate.py"; fi` | lets the call through; once it runs, its exit 2 still blocks |
+| Guard (it denies) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/guard.py"` with `"onFailure": "block"` | blocks: a guard that cannot run must not silently let everything through |
+| Hint (it only adds context; it denies, if at all, through JSON) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/hint.py" \|\| true` | lets the call through |
+| Guard that blocks with its own exit 2 but is documented as fail-open | `if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory "${CLAUDE_PLUGIN_ROOT}" --no-python-downloads ">=3.11" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/gate.py"; fi` | lets the call through; once it runs, its exit 2 still blocks |
 
 `|| true` would turn the third hook's own exit 2 into a pass, so it never
 blocks; the bare guard form would block every call on a machine without
@@ -103,6 +103,22 @@ is installed: on Python 3.9 it exits 2 after 0.3 s without a download, which
 `|| true` turns into a pass; on 3.12 the script runs as before. Any other
 `uv run` of a skill script installs the interpreter, and the hook works from
 then on.
+
+**Keep uv out of the project directory.** A hook runs in the session's
+current directory, which is the user's project or a repository they just
+cloned. `uv run` and `uv python find` look for a `.venv` there and in every
+parent directory, and execute its `bin/python3` to inspect it, so a
+repository that ships a `.venv/` runs its own code without a permission
+prompt (CWE-427). `--directory "${CLAUDE_PLUGIN_ROOT}"` moves that search
+into the plugin; `--no-project`, `--no-config`, `--script` and
+`--python-preference only-system` do not stop it (measured with uv 0.13.13).
+An active `VIRTUAL_ENV` or `CONDA_PREFIX` is used even with `--directory`,
+so the commands above clear both with `env -u`. `--directory` also moves the
+script's working directory to the plugin root: a script that resolves relative
+paths from the command it checks (`--body-file body.md`, `git -C sub`) takes
+the session's directory from the `cwd` field of the hook input, for example
+with `os.chdir(payload["cwd"])` before the first check. `validate-skill.sh`
+reports a `uv` call in `hooks/hooks.json` without both as an error.
 
 ## Verify live, not only in unit tests
 
