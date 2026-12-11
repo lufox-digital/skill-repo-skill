@@ -154,6 +154,40 @@ if not skill and hooks.is_file():
             i += 1
         return False
 
+    # The one accepted start of a uv call in a hook. A hook runs in the
+    # session's directory; `uv run` and `uv python find` look for a .venv
+    # there and in its parents and execute its interpreter, and an active
+    # VIRTUAL_ENV or CONDA_PREFIX counts even with --directory. Any other
+    # spelling of a uv call is reported: the check compares counts instead of
+    # parsing uv's options, so an unknown form fails closed.
+    SAFE_UV = re.compile(
+        r'\benv -u VIRTUAL_ENV -u CONDA_PREFIX uv (?:run(?: --offline)?|python find)'
+        r' --directory "?\$\{CLAUDE_PLUGIN_ROOT\}(?:/[^\s"\']*)?"?(?=\s|$)'
+    )
+    UV_WORD = re.compile(r"(?<![\w./-])uv(?![\w./-])")
+
+    def project_env(cmd):
+        if len(UV_WORD.findall(cmd)) != len(SAFE_UV.findall(cmd)):
+            return True
+        # A script started directly runs its shebang, `uv run --script`, in
+        # the session's directory. A script with a uv shebang is safe only as
+        # the argument that directly follows a canonical `uv run`.
+        safe = list(SAFE_UV.finditer(cmd))
+        run_ends = {len(cmd[: m.end()].rstrip(" \"'")) for m in safe if " uv run" in m.group(0)}
+        for ref in re.finditer(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"']+)", cmd):
+            if any(m.start() <= ref.start() < m.end() for m in safe):
+                continue  # the --directory value of a canonical call
+            target = repo / ref.group(1)
+            try:
+                first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+            except OSError:
+                continue
+            if not (first.startswith("#!") and UV_WORD.search(first)):
+                continue
+            if len(cmd[: ref.start()].rstrip(" \"'")) not in run_ends:
+                return True
+        return False
+
     try:
         config = json.loads(hooks.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -164,6 +198,10 @@ if not skill and hooks.is_file():
                 # Exec form (`args` set) passes each element as one argument.
                 if isinstance(h, dict) and isinstance(h.get("command"), str) and "args" not in h and unquoted(h["command"]):
                     print(f"QUOTE {hooks.relative_to(repo)}: " + h["command"].replace("\\", "\\\\"))
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    full = " ".join([h["command"], *map(str, h.get("args") or [])])
+                    if project_env(full):
+                        print(f"VENV {hooks.relative_to(repo)}: " + full.replace("\\", "\\\\"))
 
 shipped = {p.name for p in repo.glob("skills/*/scripts/*.py")}
 for d in (skill / "scripts" if skill else None, repo / "scripts", repo / "hooks"):
@@ -223,6 +261,7 @@ py_floor_report() {
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with 'uv run <path>.py' (or 'uv run --python 3.11 python ...'), not python3 (macOS python3 is 3.9)" ;;
+            "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
