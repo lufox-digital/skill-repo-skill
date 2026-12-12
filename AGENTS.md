@@ -30,8 +30,7 @@ This repository (`lufox-digital/skill-repo-skill`) defines the standard structur
 | `skills/skill-repo/scripts/migrate-licensing.sh` | Migrates repos from single LICENSE to split licensing |
 | `skills/skill-repo/scripts/sync-plugin-manifest.sh` | Projects `plugin.json` into `.claude-plugin/plugin.json` (`--check` in CI) |
 | `skills/skill-repo/templates/` | Templates for new skill repos (README, licenses, workflows, composer.json) |
-| `Build/hooks/` | Git hooks (pre-commit, pre-push) |
-| `Build/Scripts/check-plugin-version.sh` | Version validation script |
+| `.envrc` | Installs the hooks of `.pre-commit-config.yaml` for direnv users |
 | `docs/SECURITY-ASSURANCE.md` | Security assurance case: what the scripts and reusable workflows guarantee, and what they do not |
 
 ## Commands
@@ -40,7 +39,7 @@ This repository (`lufox-digital/skill-repo-skill`) defines the standard structur
 |------|---------|-------|
 | Validate skill structure | `bash skills/skill-repo/scripts/validate-skill.sh` | ~5s |
 | Lint (all) | Runs via reusable workflow `.github/workflows/validate.yml` | CI only |
-| ShellCheck | `shellcheck scripts/*.sh Build/Scripts/*.sh` | ~3s |
+| ShellCheck | `shellcheck scripts/*.sh skills/skill-repo/scripts/*.sh` | ~3s |
 
 ## Conventions
 

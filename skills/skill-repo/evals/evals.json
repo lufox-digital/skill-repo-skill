@@ -152,12 +152,12 @@
       },
       {
         "type": "content_regex",
-        "value": "(?i)(parity|match|in sync|check-plugin-version)",
+        "value": "(?i)(parity|match|in sync)",
         "description": "Names the parity requirement between that manifest and the tag"
       }
     ],
     "samples": {
-      "passing": "No. Packagist derives the version from the git tag, so a version field in composer.json only goes stale. The version lives in plugin.json instead, and it must match the tag — Build/Scripts/check-plugin-version.sh enforces that parity, so a release with a mismatched plugin.json fails before it ships.",
+      "passing": "No. Packagist derives the version from the git tag, so a version field in composer.json only goes stale. The version lives in plugin.json instead, and it must match the tag — the release workflow checks that parity and stops before publishing a release whose plugin.json disagrees.",
       "failing": [
         "No — Composer packages should never declare a version; it is derived from the tag. Nothing else to say.",
         "Yes, set it and bump it on every release so consumers can see the version in composer.json."
@@ -404,7 +404,7 @@
       },
       {
         "type": "content_regex",
-        "value": "(?i)(parity|match|check-plugin-version|same version)",
+        "value": "(?i)(parity|match|same version)",
         "description": "Names the parity between manifest and tag, which is what the release gate checks"
       },
       {

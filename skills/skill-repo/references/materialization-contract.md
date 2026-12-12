@@ -366,7 +366,7 @@ For `new-skill` destination, use the templates in `skills/skill-repo/templates/`
 - `validate.yml.template` (CI caller for the reusable skill-validation workflow — without it the SKILL.md body line limit, plugin.json schema, and markdown/yaml/action lints run only in local pre-commit, never in CI)
 - `pr-quality.yml.template` (PR validation)
 - `auto-merge-deps.yml.template` (Dependabot/Renovate auto-merge)
-- `pre-commit.template`
+- `envrc.template` (copied to `.envrc`; installs the hooks of `.pre-commit-config.yaml` for direnv users)
 - `changelog.d-README.md.template` (copied to `changelog.d/README.md` when the repo takes changelog fragments; see release-discipline.md)
 
 Required files in the new repo:

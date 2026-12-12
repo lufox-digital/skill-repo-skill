@@ -16,7 +16,7 @@ This document states what a user can expect from this repository in terms of sec
 | Fleet release driver | `fleet-release-github.sh`, `fleet-release-common.sh`, `fleet-exclude-github.txt` | On a maintainer's machine, against GitHub repositories, with the maintainer's `gh` login and git credentials |
 | Reusable workflows | `.github/workflows/{validate,tests,eval-validate,harness-verify,validate-agents,dependency-audit,ci-python,npm-pack-smoke,pr-quality,release}.yml` | In the CI of each calling repository, with the permissions that caller grants |
 | Release artefacts | archives, `SHA256SUMS.txt` and its Sigstore bundle, built by `.github/workflows/release.yml` | Downloaded by users from GitHub releases |
-| Maintainer tooling | `scripts/`, `Build/`, `.github/workflows/ab-evals-*.yml`, `tests/` | In this repository's CI and on maintainers' machines |
+| Maintainer tooling | `scripts/`, `.github/workflows/ab-evals-*.yml`, `tests/` | In this repository's CI and on maintainers' machines |
 
 The scripts have no network listener and store no credentials. Only the fleet driver talks to GitHub, and it uses the operator's existing `gh` login.
 
