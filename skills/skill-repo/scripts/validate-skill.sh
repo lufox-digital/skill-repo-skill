@@ -325,6 +325,23 @@ def shipped_path(word):
     return bool(m) and m.group(1) in shipped
 
 
+# Another skill's script, named through a variable ($SCRIPTS/x.py), a
+# placeholder (<JIRA>/x.py, PLACEHOLDER after agent_starts) or a path that
+# climbs out of the skill (${CLAUDE_SKILL_DIR}/../other/x.py): its uv run starts
+# uv in the session's directory all the same (skill-repo-skill#525). A literal
+# relative path of a script the repository does not ship stays quiet; it
+# usually names the user's own script.
+def foreign_path(word):
+    if not word.endswith(".py"):
+        return False
+    # The skill's own directory names an example script the repository does
+    # not ship (${CLAUDE_PLUGIN_ROOT}/scripts/x.py); only a climb out of it
+    # reaches another skill.
+    if re.match(r"\$\{?CLAUDE_(?:SKILL_DIR|PLUGIN_ROOT|PROJECT_DIR)\b", word):
+        return re.match(r"\$\{?CLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\}?/\.\.(?:/|$)", word) is not None
+    return re.match(r"\$|PLACEHOLDER", word) is not None
+
+
 def first_step(cmd):
     _, words, subs = cmd
     k = len(words) - len(skip_keywords(words))
@@ -388,7 +405,7 @@ def check(cmds, raw, nested=False, outer=None):
                 unset = strip_env(rest[env_at:])[0]
             rest = rest[pos:]
         if rest[:2] == ["uv", "run"]:
-            at = next((k for k, w in enumerate(rest) if shipped_path(w)), None)
+            at = next((k for k, w in enumerate(rest) if shipped_path(w) or foreign_path(w)), None)
             if at is None:
                 continue
             # --python must stand before the script: after it, uv passes it
@@ -411,6 +428,82 @@ def check(cmds, raw, nested=False, outer=None):
         # arguments.
         elif rest and shipped_path(rest[0]) and (raw or len(rest) > 1):
             yield "AGENTDIRECT", " ".join(rest)
+
+
+# The two-step start in a PowerShell block (powershell, pwsh, ps1), in this
+# order (repository-quality-rules.md, section "Python-Skripte"):
+#   Remove-Item Env:VIRTUAL_ENV, Env:CONDA_PREFIX -ErrorAction Ignore
+#   $py = uv python find --system --directory <skill dir> '>=3.11'
+#   if ($LASTEXITCODE -ne 0) { throw '...' }
+#   uv run --python $py <skill dir>\scripts\x.py
+# The throw stands in for bash's &&: without it an empty $py reaches uv run.
+PWSH = {"powershell", "pwsh", "ps1"}
+PS_CLEAN = re.compile(r"^\s*Remove-Item\s+Env:(\w+)\s*,\s*Env:(\w+)(?!\S)", re.I)
+PS_FIND = re.compile(r"^\s*\$(\w+)\s*=\s*uv\s+python\s+find\s+--system(?!\S)", re.I)
+PS_GUARD = re.compile(r"^\s*if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{\s*throw\b", re.I)
+PS_RUN = re.compile(r"(?<![\w.-])uv\s+run\b(?P<opts>[^|;]*?)\s(?P<script>[\"']?[^\s\"']*\.py)[\"']?(?!\S)", re.I)
+
+
+def ps_statements(line):
+    """The statements of a PowerShell line: split at ; outside quotes and braces."""
+    out, buf, q, depth = [], "", None, 0
+    for c in line:
+        if q:
+            q = None if c == q else q
+        elif c in "'\"":
+            q = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(depth - 1, 0)
+        elif c == ";" and depth == 0:
+            out.append(buf)
+            buf = ""
+            continue
+        buf += c
+    return [s for s in out + [buf] if s.strip()]
+
+
+PS_ASSIGN = re.compile(r"^\s*\$\{?(\w+)\}?\s*=", re.I)
+
+
+def pwsh_check(line, st):
+    """Whether the line starts uv outside the form, and its other statements.
+
+    The statements that are no part of the form go on to the shell checks, so
+    a direct start next to a uv run still warns.
+    """
+    warns, rest = False, []
+    for s in ps_statements(line):
+        # The throw must follow the lookup directly: a statement in between
+        # sets $LASTEXITCODE anew. Without it the variable no longer counts.
+        if st.pop("await_guard", False) and not PS_GUARD.match(s):
+            st["var"] = None
+        m = PS_CLEAN.match(s)
+        if m:
+            st["clean"] = {m.group(1).upper(), m.group(2).upper()} == CLEAN
+            continue
+        m = PS_FIND.match(s)
+        if m and re.search(r"\s--directory\s+\S", s, re.I):
+            st["var"] = m.group(1).lower() if st["clean"] else None
+            st["await_guard"] = st["var"] is not None
+            continue
+        if PS_GUARD.match(s):
+            continue
+        a = PS_ASSIGN.match(s)
+        if a and st["var"] and a.group(1).lower() == st["var"]:
+            st["var"] = None
+        runs = list(PS_RUN.finditer(s))
+        if not runs:
+            rest.append(s)
+            continue
+        # Every uv run of a .py in a PowerShell block needs the form, whose
+        # script it starts: telling a shipped, a foreign and a user script
+        # apart in PowerShell syntax is more than this check can promise.
+        for r in runs:
+            if not (st["var"] and re.search(r"--python\s+\$" + re.escape(st["var"]) + r"(?![\w])", r.group("opts"), re.I)):
+                warns = True
+    return warns, rest
 
 
 def open_quote(text):
@@ -529,14 +622,19 @@ for doc in map(Path, sys.argv[3:]):
     # Join shell continuations (a trailing `\`) into one logical line and
     # report the line it starts on.
     logical, first, buf = [], None, ""
-    fence, fenced = None, set()
+    fence, fenced, block, pwsh_block = None, set(), None, {}
     for n, line in enumerate(doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         # Lines inside a fenced block are commands even when they hold a backtick.
-        f = re.match(r"\s*(`{3,}|~{3,})", line)
+        f = re.match(r"\s*(`{3,}|~{3,})\s*([\w+-]*)", line)
         if f and (fence is None or f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence)):
-            fence = None if fence else f.group(1)
+            if fence is None:
+                fence, block = f.group(1), (n if f.group(2).lower() in PWSH else None)
+            else:
+                fence, block = None, None
         elif fence:
             fenced.add(n)
+            if block:
+                pwsh_block[n] = block
         first = first or n
         if line.endswith("\\"):
             buf += line[:-1] + " "
@@ -567,7 +665,18 @@ for doc in map(Path, sys.argv[3:]):
     # skill-repo-skill#518). hooks.json has its own rule.
     if doc.name == "hooks.json":
         continue
+    pwsh_state = {}
     for n, line in logical:
+        # A PowerShell block has its own form of the two-step start; shlex
+        # cannot read PowerShell.
+        if n in pwsh_block:
+            warns, rest = pwsh_check(line, pwsh_state.setdefault(pwsh_block[n], {"clean": False, "var": None}))
+            if warns:
+                shown = " ".join(line.split()).replace('"', "")
+                print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
+            if not rest:
+                continue
+            line = "; ".join(rest)
         # The inline code spans are the commands of a prose line; a line
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
