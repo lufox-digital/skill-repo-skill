@@ -7,7 +7,7 @@ license: "(MIT AND CC-BY-SA-4.0). See LICENSE-MIT and LICENSE-CC-BY-SA-4.0"
 compatibility: "Requires bash 4.3+, python3 3.11+, and uv (runs the Python scripts)."
 metadata:
   author: Lufox Digital GmbH
-  version: "4.5.5"
+  version: "4.5.6"
   repository: https://github.com/lufox-digital/skill-repo-skill
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/*) Bash(skills/skill-repo/scripts/*) Bash(bash skills/skill-repo/scripts/*) Read Write Glob Grep
 ---
