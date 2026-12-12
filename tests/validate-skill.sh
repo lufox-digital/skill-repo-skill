@@ -759,6 +759,25 @@ py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find
 py_case 755 "$good_head" 'uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" "#ops:matrix.org" "**Deployed** to' 'starts uv in the session' present \
     "a plain uv run before a quote that closes on a later line warns"
 # shellcheck disable=SC2016
+py_case 755 "$good_head" 'timeout 60 uv run "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' present \
+    "a uv run behind timeout warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'ls *.json | xargs uv run "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' present \
+    "a uv run behind xargs warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'case "$1" in a) uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" ;; esac' 'starts uv in the session' present \
+    "a uv run in a case arm warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" '"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory . \"${CLAUDE_PLUGIN_ROOT}/scripts/x.py\"",' 'starts uv in the session' present \
+    "the hook form with --directory . warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" '| scripts/x.py | checks the setup |' 'starts a shipped script by its path' absent \
+    "a path alone in a table row is a mention"
+# shellcheck disable=SC2016
+fenced_path=$'```bash\n${CLAUDE_SKILL_DIR}/scripts/x.py\n```'
+py_case 755 "$good_head" "$fenced_path" 'starts a shipped script by its path' present \
+    "a path alone in a fenced block is a start"
+# shellcheck disable=SC2016
 py_case 755 "$good_head" 'if PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" --check; then echo ok; fi' 'starts uv in the session' absent \
     "the two-step form after if is quiet"
 # shellcheck disable=SC2016

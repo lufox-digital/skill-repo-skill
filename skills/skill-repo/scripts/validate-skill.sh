@@ -344,8 +344,16 @@ def check(cmds, raw, nested=False):
         # "command" or a "bash -c" string, is checked as one.
         for w in words:
             if not nested and re.search(r"(?<![\w.-])uv\s+run\b|[/\\][\w-]+\.py\b", w) and re.search(r"\s", w):
-                yield from agent_starts(w, True, nested=True)
+                # JSON punctuation after the closing quote sticks to the word.
+                yield from agent_starts(w.rstrip(",;}]"), True, nested=True)
         unset, rest = strip_env(skip_keywords(words))
+        # A wrapper in front (timeout 60, xargs, sudo, a function body) does
+        # not hide the call.
+        pos = next((k for k in range(len(rest) - 1) if rest[k:k + 2] == ["uv", "run"]), None)
+        if pos:
+            env_at = max((k for k in range(pos) if rest[k] == "env"), default=None)
+            unset = strip_env(rest[env_at:])[0] if env_at is not None else set()
+            rest = rest[pos:]
         if rest[:2] == ["uv", "run"]:
             at = next((k for k, w in enumerate(rest) if shipped_path(w)), None)
             if at is None:
@@ -358,12 +366,16 @@ def check(cmds, raw, nested=False):
             )
             # Inside a quoted command line the hook form is fine too: it is
             # what a hook in settings.json or hooks.json runs.
-            hook = nested and any(o == "--directory" or o.startswith("--directory=") for o in opts)
+            # Its --directory must name the plugin root, never the project.
+            dirs = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "--directory"]
+            dirs += [o.split("=", 1)[1] for o in opts if o.startswith("--directory=")]
+            hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs)
             if not (unset == CLEAN and (hook or (py and chained(cmds, idx)))):
                 yield "AGENTUV", " ".join(rest)
         # Started by its path, a script runs its "uv run --script" shebang in
-        # the session's directory. In an inline code span a path alone is a
-        # mention, so there it counts only with arguments.
+        # the session's directory. Outside a fenced block (inline code, a
+        # table row) a path alone is a mention, so there it counts only with
+        # arguments.
         elif rest and shipped_path(rest[0]) and (raw or len(rest) > 1):
             yield "AGENTDIRECT", " ".join(rest)
 
@@ -415,8 +427,13 @@ def agent_starts(text, raw, nested=False):
         return
     if toks is None:
         return
-    # A "$ " prompt in front of a fenced command is no part of it.
-    yield from check(parse(toks[1:] if toks[:1] == ["$"] else toks)[0], raw, nested)
+    # A "$ " prompt in front of a fenced command is no part of it. A ")"
+    # without its "(" (a case arm) ends no more than the command before it.
+    i, cmds = (1 if toks[:1] == ["$"] else 0), []
+    while i < len(toks):
+        more, i = parse(toks, i)
+        cmds.extend(more)
+    yield from check(cmds, raw, nested)
 
 
 for doc in map(Path, sys.argv[3:]):
@@ -468,7 +485,7 @@ for doc in map(Path, sys.argv[3:]):
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
         for text in [line] if raw else line.split("`")[1::2]:
-            for kind, _ in agent_starts(text, raw):
+            for kind, _ in agent_starts(text, n in fenced):
                 shown = " ".join(text.split()).replace('\\"', "").replace('"', "")
                 print(f"{kind} {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
 PYEOF
