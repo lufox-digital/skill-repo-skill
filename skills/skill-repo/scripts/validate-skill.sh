@@ -262,6 +262,18 @@ for doc in map(Path, sys.argv[3:]):
     # shebang is not detected (skill-repo-skill#522).
     if doc.name == "hooks.json":
         continue
+    # The first step, then only `&&`-joined commands up to this uv run: a second
+    # script may reuse PY, but a `;` or `||` would let an empty PY through.
+    def two_step_before(before):
+        first = re.search(
+            r"\bPY=\"?\$\(\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+uv\s+python\s+find"
+            r"\s+--system\s+--directory\s+[^)\s][^)]*\)\"?\s*&&",
+            before,
+        )
+        return bool(first) and bool(re.fullmatch(
+            r"(?:[^;|]*&&)?\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+", before[first.end():]
+        ))
+
     for n, line in logical:
         for m in re.finditer(r"(?<![\w.-])uv\s+run\b", line):
             seg = re.split(r"[;&|`)]", line[m.end():])[0]
@@ -269,12 +281,7 @@ for doc in map(Path, sys.argv[3:]):
                 continue
             before = line[: m.start()]
             if (
-                re.search(
-                    r"\bPY=\$\(env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+uv\s+python\s+find"
-                    r"\s+--system\s+--directory\s+[^)\s][^)]*\)\s*&&\s*"
-                    r"env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+$",
-                    before,
-                )
+                two_step_before(before)
                 and re.search(r"(?:^|\s)--python[ =]\"?\$\{?PY\}?\"?(?=\s|$)", seg)
             ):
                 continue

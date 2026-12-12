@@ -708,6 +708,23 @@ py_case 755 "$good_head" "$semi" 'starts uv in the session' present \
 py_case 755 "$good_head" "$wrapped" 'starts uv in the session' absent \
     "the two-step form wrapped onto indented continuation lines is quiet"
 # shellcheck disable=SC2016
+quoted='PY="$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11")" && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+wrap_open='PY=$( \
+  env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+reuse='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" a && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" b'
+# shellcheck disable=SC2016
+reuse_semi='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" a; env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" b'
+py_case 755 "$good_head" "$quoted" 'starts uv in the session' absent \
+    "the first step with a quoted substitution is quiet"
+py_case 755 "$good_head" "$wrap_open" 'starts uv in the session' absent \
+    "the first step wrapped right after the opening parenthesis is quiet"
+py_case 755 "$good_head" "$reuse" 'starts uv in the session' absent \
+    "a second script reusing PY after && is quiet"
+py_case 755 "$good_head" "$reuse_semi" 'starts uv in the session' present \
+    "a second script reusing PY after ; warns"
+# shellcheck disable=SC2016
 py_case 755 "$good_head" 'uv run --python 3.12 python ${CLAUDE_SKILL_DIR}/scripts/x.py' 'starts uv in the session' present \
     "uv run --python X python warns as an agent call"
 py_case 755 "$good_head" 'uv run ./scripts/guard.py' 'starts uv in the session' absent \
