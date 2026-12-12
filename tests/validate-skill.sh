@@ -851,6 +851,27 @@ py_case 755 "$good_head" 'Run ``uv run ${CLAUDE_SKILL_DIR}/scripts/x.py``.' 'sta
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'Run `uv run ${CLAUDE_SKILL_DIR}/scripts/x.py'$'\n''  --help`.' 'starts uv in the session' present \
     "a uv run in a code span that closes on the next line warns"
+# A quoted or escaped operator is an argument, never a separator.
+fenced_semi=$'```bash\nprintf \'%s\\n\' \';\' ./scripts/x.py --help\n```'
+py_case 755 "$good_head" "$fenced_semi" 'starts a shipped script by its path' absent \
+    "a quoted ; before a script path is an argument"
+# echo and printf print a quoted command line; they do not run it.
+fenced_printf=$'```bash\nprintf \'%s\\n\' \'./scripts/x.py --help\'\n```'
+py_case 755 "$good_head" "$fenced_printf" 'starts a shipped script by its path' absent \
+    "a command line that printf prints is no start"
+# An escaped space continues the word, so its # starts no comment.
+fenced_hash=$'```bash\necho note\\ #tag; ./scripts/x.py --help\n```'
+py_case 755 "$good_head" "$fenced_hash" 'starts a shipped script by its path' present \
+    "a # after an escaped space does not hide the next command"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX VIRTUAL_ENV=demo uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' present \
+    "VIRTUAL_ENV set again after env -u warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" '(PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11")) && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' present \
+    "PY assigned in a ( ... ) subshell does not reach the next command"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && (env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py")' 'starts uv in the session' absent \
+    "a ( ... ) subshell sees the PY of the commands before it"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" '"${CLAUDE_SKILL_DIR}/scripts/sync.v2.py" --help' 'starts a shipped script by its path' present \
     "a direct start of a script with a dot in its name warns" sync.v2.py

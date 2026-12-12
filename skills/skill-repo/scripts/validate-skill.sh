@@ -254,6 +254,10 @@ def parse(toks, i=0):
         i += 1
         if t == "(" and words and words[-1].endswith("$"):
             subs[len(words) - 1], i = parse(toks, i)
+        elif t == "(" and not words:
+            # A ( ... ) group runs in a subshell: what it assigns stays inside.
+            subs[0], i = parse(toks, i)
+            words.append("(")
         elif t == "(":
             inner, i = parse(toks, i)
             cmds.extend(inner)
@@ -264,14 +268,16 @@ def parse(toks, i=0):
                 cmds.append((sep, words, subs))
             words, subs, sep = [], {}, t
         else:
-            words.append(t)
+            # A masked operator character (see mask_quoted) is part of a word.
+            words.append(t.translate(UNMASK))
     if words:
         cmds.append((sep, words, subs))
     return cmds, i
 
 
 def strip_env(words):
-    # Leading NAME=value words, then an "env" with -u NAME and NAME=value.
+    # Leading NAME=value words, then an "env" with -u NAME and NAME=value. An
+    # assignment after -u NAME sets NAME again.
     j, unset = 0, set()
     while j < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[j]) and not words[j].endswith("$"):
         j += 1
@@ -285,6 +291,7 @@ def strip_env(words):
                 unset.add(words[j][2:])
                 j += 1
             elif re.fullmatch(r"[A-Za-z_]\w*=.*", words[j]):
+                unset.discard(words[j].split("=", 1)[0])
                 j += 1
             else:
                 break
@@ -326,7 +333,9 @@ def first_step(cmd):
     return False
 
 
-def chained(cmds, idx):
+def chained(cmds, idx, outer=None):
+    # outer is (commands, index, outer) of the command that holds a group or a
+    # substitution: the commands before it count too.
     while idx > 0:
         if cmds[idx][0] != "&&":
             return False
@@ -336,7 +345,7 @@ def chained(cmds, idx):
         words = cmds[idx][1]
         if any(w.startswith("PY=") for w in words) or (words[:1] == ["unset"] and "PY" in words):
             return False
-    return False
+    return outer is not None and chained(*outer)
 
 
 # Words in front of a command; RUN is a Dockerfile's.
@@ -350,17 +359,18 @@ def skip_keywords(words):
     return words[k:]
 
 
-def check(cmds, raw, nested=False):
+def check(cmds, raw, nested=False, outer=None):
     for idx, (_, words, subs) in enumerate(cmds):
         for inner in subs.values():
-            yield from check(inner, raw, nested)
+            yield from check(inner, raw, nested, (cmds, idx, outer))
+        unset, rest = strip_env(skip_keywords(words))
         # A quoted argument that holds a command line, as in a hook's JSON
-        # "command" or a "bash -c" string, is checked as one.
-        for w in words:
+        # "command" or a "bash -c" string, is checked as one. echo and printf
+        # print their arguments and run none of them.
+        for w in words if rest[:1] not in (["echo"], ["printf"]) else ():
             if not nested and re.search(r"(?<![\w.-])uv\s+run\b|[/\\][\w-]+\.py\b", w) and re.search(r"\s", w):
                 # JSON punctuation after the closing quote sticks to the word.
                 yield from agent_starts(w.rstrip(",;}]"), True, nested=True)
-        unset, rest = strip_env(skip_keywords(words))
         # A wrapper in front (timeout 60, xargs, sudo, a function body) does
         # not hide the call.
         pos = next((k for k in range(len(rest) - 1) if rest[k:k + 2] == ["uv", "run"]), None)
@@ -385,7 +395,7 @@ def check(cmds, raw, nested=False):
             dirs = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "--directory"]
             dirs += [o.split("=", 1)[1] for o in opts if o.startswith("--directory=")]
             hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs)
-            if not (unset == CLEAN and (hook or (py and chained(cmds, idx)))):
+            if not (unset == CLEAN and (hook or (py and chained(cmds, idx, outer)))):
                 yield "AGENTUV", " ".join(rest)
         # Started by its path, a script runs its "uv run --script" shebang in
         # the session's directory. Outside a fenced block (inline code, a
@@ -417,23 +427,51 @@ UVRUN = re.compile(r"(?<![\w.-])uv\s+run\b\S*(?:\s+\S+)*?\s+\S*[/\\]([\w-]+\.py)
 
 
 def strip_comment(text):
-    """Cut an unquoted "#" that starts a word, as bash does; $# and a#b stay."""
-    i, q = 0, None
+    """Cut an unquoted "#" that starts a word, as bash does; $#, a#b and
+    note\\ #tag stay."""
+    i, q, start = 0, None, True
     while i < len(text):
         c = text[i]
         if q is None:
+            if c == "#" and start:
+                return text[:i]
+            # An escaped character, a quote or any other character continues
+            # the word; only an unescaped separator ends it.
+            start = c in " \t;&|()"
             if c == "\\":
                 i += 1
             elif c in "'\"":
                 q = c
-            elif c == "#" and (i == 0 or text[i - 1] in " \t;&|()"):
-                return text[:i]
         elif c == q:
             q = None
         elif q == '"' and c == "\\":
             i += 1
         i += 1
     return text
+
+
+# Operator characters inside quotes or after a backslash are words to bash.
+# shlex returns them alone all the same (';' as ;), so they go to shlex masked
+# and come back in the words.
+MASK = str.maketrans("();|&", "\ue000\ue001\ue002\ue003\ue004")
+UNMASK = str.maketrans("\ue000\ue001\ue002\ue003\ue004", "();|&")
+
+
+def mask_quoted(text):
+    out, i, q = list(text), 0, None
+    while i < len(text):
+        c = text[i]
+        if q is None and c in "'\"":
+            q = c
+        elif q is not None and c == q:
+            q = None
+        elif c == "\\" and q != "'" and i + 1 < len(text):
+            i += 1
+            out[i] = text[i].translate(MASK)
+        elif q is not None:
+            out[i] = c.translate(MASK)
+        i += 1
+    return "".join(out)
 
 
 def agent_starts(text, raw, nested=False):
@@ -450,7 +488,7 @@ def agent_starts(text, raw, nested=False):
     # close it to read this line.
     for tail in ("", '"', "'"):
         try:
-            lx = shlex.shlex(text + tail, posix=True, punctuation_chars=True)
+            lx = shlex.shlex(mask_quoted(text + tail), posix=True, punctuation_chars=True)
             lx.whitespace_split = True
             lx.commenters = ""
             toks = []
