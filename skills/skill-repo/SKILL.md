@@ -9,7 +9,7 @@ metadata:
   author: Lufox Digital GmbH
   version: "4.5.5"
   repository: https://github.com/lufox-digital/skill-repo-skill
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Bash(skills/skill-repo/scripts/*) Bash(bash skills/skill-repo/scripts/*) Read Write Glob Grep
+allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/*) Bash(skills/skill-repo/scripts/*) Bash(bash skills/skill-repo/scripts/*) Read Write Glob Grep
 ---
 
 # Skill Repository Structure Guide
@@ -105,13 +105,13 @@ Marketplace, release download, Composer, npm — commands and the npm `files` de
 
 ## Validation
 
-`scripts/validate-skill.sh` (layout, manifests, budgets, flat discovery, Python scripts on 3.11+ through `uv run`). Shell portability: [authoring-ci-gotchas](references/authoring-ci-gotchas.md).
+`scripts/validate-skill.sh` (layout, manifests, budgets, flat discovery, Python scripts on 3.11+ through uv, started in the two-step form of [repository-quality-rules](references/repository-quality-rules.md)). Shell portability: [authoring-ci-gotchas](references/authoring-ci-gotchas.md).
 
 Validate the unpacked/installed payload too: a shared reference that exists in the source tree may be absent from a standalone skill. Supply runtime resources or explicit optional fallbacks; never count a missing check as success.
 
-For behavior changes, separate structural checks, normal skill selection, recorded tools and independent task outcomes. From the run directory, use [agent-evidence](references/agent-evidence.md) and `uv run ${CLAUDE_SKILL_DIR}/scripts/validate-agent-evidence.py RUN.json` for captured ATIF/Claude evidence; errors/timeouts are incomplete, including negative selection cases. The text-only A/B runner cannot establish routing or tool execution.
+For behavior changes, separate structural checks, normal skill selection, recorded tools and independent task outcomes. From the run directory, use [agent-evidence](references/agent-evidence.md) and `PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/validate-agent-evidence.py" RUN.json` for captured ATIF/Claude evidence; errors/timeouts are incomplete, including negative selection cases. The text-only A/B runner cannot establish routing or tool execution.
 
-Named here so they are findable: `bump-version.sh`, `check-version-parity.sh`, `sync-plugin-manifest.sh`, `roll-changelog.py`, `fleet-release-github.sh`, `migrate-licensing.sh`, `validate-evals.sh`, `validate-agent-evidence.py` — each with `--help`.
+Named here so they are findable: `bump-version.sh`, `check-version-parity.sh`, `sync-plugin-manifest.sh`, `roll-changelog.py`, `fleet-release-github.sh`, `migrate-licensing.sh`, `validate-evals.sh`, `validate-agent-evidence.py` — each with `--help`; start the `.py` ones in the two-step form, never directly by their path (`"…/x.py" --help`).
 
 ## References (`references/`)
 

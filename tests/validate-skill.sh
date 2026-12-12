@@ -257,6 +257,24 @@ at_case 'allowed-tools: Bash(python3:*) Read'                                 ye
 at_case 'allowed-tools: Bash(uv:*) Read'                                      yes warn  'uv rule'
 at_case 'allowed-tools: Bash(git:*,make:*,bash:*) Read'                       yes warn  'comma syntax hides bash'
 at_case 'allowed-tools: Bash Read Write'                                      yes warn  'bare Bash'
+# A Bash(uv run ...) grant starts the plain form without a prompt (skill-repo-skill#518).
+atuv_case() { # atuv_case <allowed-tools line> <expect:warn|quiet> <label>
+    local line="$1" expect="$2" label="$3" dir out hit
+    dir="$(mktemp -d)"; mkdir -p "$dir/skills/d/scripts"
+    printf '#!/usr/bin/env bash\necho hi\n' > "$dir/skills/d/scripts/x.sh"
+    printf '{"name":"d","version":"1.0.0"}\n' > "$dir/plugin.json"
+    printf -- '---\nname: d\ndescription: "Use when exercising the allowed-tools check."\n%s\n---\n\n# D\n' "$line" > "$dir/skills/d/SKILL.md"
+    out="$(run_validator fallback "$dir")"
+    hit="$(grep -cF "allowed-tools grants 'uv run'" <<<"$out" || true)"
+    rm -rf "$dir"
+    if [[ "$expect" == warn && "$hit" -ge 1 ]] || [[ "$expect" == quiet && "$hit" -eq 0 ]]; then ((PASS++)); else
+        echo "  FAIL [allowed-tools] $label: expected $expect, got $hit hit(s)"; ((FAIL++)); fi
+}
+# shellcheck disable=SC2016
+atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' warn 'uv run grant'
+atuv_case 'allowed-tools: Bash(uv run:*) Read' warn 'uv run prefix grant'
+# shellcheck disable=SC2016
+atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Read' quiet 'scripts grant without uv run'
 # Single-quoted on purpose: the validator must see the variable unexpanded,
 # the way it appears in a real frontmatter line.
 # shellcheck disable=SC2016
@@ -656,6 +674,68 @@ py_case 755 "$good_head" '| WeasyPrint missing | `uv run convert.py` installs it
 # Copied from git-workflow-skill's references/code-quality-tools.md: an example, no shipped script.
 py_case 755 "$good_head" 'guard() { python3 ./scripts/guard.py "$@"; }' 'start Python scripts with' absent \
     "a call naming a script the repository does not ship is quiet"
+# A documented uv run of a shipped script starts uv in the session's
+# directory, where uv runs a .venv interpreter (skill-repo-skill#518).
+# shellcheck disable=SC2016
+two_step='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" --flag'
+# shellcheck disable=SC2016
+no_system='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+no_env='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+other_py='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python 3.12 "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$uv_line" 'SKILL.md:10: uv run ${CLAUDE_SKILL_DIR}/scripts/x.py - starts uv in the session' present \
+    "a plain uv run of a shipped script warns"
+py_case 755 "$good_head" "$two_step" 'starts uv in the session' absent \
+    "the two-step form is quiet"
+py_case 755 "$good_head" "Run \`$two_step\` from the project." 'starts uv in the session' absent \
+    "the two-step form in inline code is quiet"
+py_case 755 "$good_head" "$no_system" 'starts uv in the session' present \
+    "a first step without --system warns"
+py_case 755 "$good_head" "$no_env" 'starts uv in the session' present \
+    "a second step without env -u warns"
+py_case 755 "$good_head" "$other_py" 'starts uv in the session' present \
+    "a second step with another --python warns"
+# shellcheck disable=SC2016
+semi='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11"); env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+wrapped='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system \
+  --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV \
+  -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+py_case 755 "$good_head" "$semi" 'starts uv in the session' present \
+    "steps joined by ; warn: a failed first step leaves PY empty"
+py_case 755 "$good_head" "$wrapped" 'starts uv in the session' absent \
+    "the two-step form wrapped onto indented continuation lines is quiet"
+# shellcheck disable=SC2016
+quoted='PY="$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11")" && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+wrap_open='PY=$( \
+  env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+reuse='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" a && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" b'
+# shellcheck disable=SC2016
+reuse_semi='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" a; env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" b'
+py_case 755 "$good_head" "$quoted" 'starts uv in the session' absent \
+    "the first step with a quoted substitution is quiet"
+py_case 755 "$good_head" "$wrap_open" 'starts uv in the session' absent \
+    "the first step wrapped right after the opening parenthesis is quiet"
+py_case 755 "$good_head" "$reuse" 'starts uv in the session' absent \
+    "a second script reusing PY after && is quiet"
+py_case 755 "$good_head" "$reuse_semi" 'starts uv in the session' present \
+    "a second script reusing PY after ; warns"
+# shellcheck disable=SC2016
+py_late='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" --python "$PY"'
+py_case 755 "$good_head" "$py_late" 'starts uv in the session' present \
+    "--python after the script path warns: uv passes it to the script"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run --python 3.12 python ${CLAUDE_SKILL_DIR}/scripts/x.py' 'starts uv in the session' present \
+    "uv run --python X python warns as an agent call"
+py_case 755 "$good_head" 'uv run ./scripts/guard.py' 'starts uv in the session' absent \
+    "a uv run of a script the repository does not ship is quiet"
+# shellcheck disable=SC2016  # the backticks are Markdown, not command substitution
+py_case 755 "$good_head" 'Rerun it with `uv run x.py`.' 'starts uv in the session' absent \
+    "a bare script name without a directory is quiet for uv run too"
 # A directory named like a script must not crash the scan and drop the other findings.
 dir_dir="$(mktemp -d)"; mkdir -p "$dir_dir/skills/d/scripts/bad.py"
 printf '%s\n' "$PY_MANIFEST" > "$dir_dir/plugin.json"
@@ -678,6 +758,19 @@ rm -rf "$cmd_dir"
 # shellcheck disable=SC2016
 if grep -qF 'commands/retro.md:5: python3 ${CLAUDE_PLUGIN_ROOT}/skills/retro/scripts/detect-mechanical.py - start Python' <<<"$cmd_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a python3 call in commands/*.md warns, run as 'validate-skill.sh .'"; ((FAIL++)); fi
+
+# The same holds for a slash command that starts a skill script through uv.
+cu_dir="$(mktemp -d)"; mkdir -p "$cu_dir/skills/d/scripts" "$cu_dir/commands"
+printf '%s\n' "$PY_MANIFEST" > "$cu_dir/plugin.json"
+printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nRun x.py.\n' > "$cu_dir/skills/d/SKILL.md"
+printf '%b\nprint(1)\n' "$good_head" > "$cu_dir/skills/d/scripts/x.py"; chmod 755 "$cu_dir/skills/d/scripts/x.py"
+# shellcheck disable=SC2016
+printf '%s\n' '---' 'description: "x"' '---' '' 'uv run "${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py" --flag' > "$cu_dir/commands/run.md"
+cu_out="$(cd "$cu_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+rm -rf "$cu_dir"
+# shellcheck disable=SC2016
+if grep -qF 'commands/run.md:5: uv run ${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py --flag - starts uv in the session' <<<"$cu_out"; then ((PASS++)); else
+    echo "  FAIL [agent-uv] a plain uv run in commands/*.md warns, run as 'validate-skill.sh .'"; ((FAIL++)); fi
 
 # Hooks start root scripts/ on every matching tool call. The command is copied
 # from data-tools-skill's hooks/hooks.json. A root script hooks.json does not
@@ -718,6 +811,10 @@ if grep -F 'hooks/floored_hook.py' <<<"$hk_out" | grep -vF 'put the placeholder'
     echo "  FAIL [python-floor] a non-executable hook script with the floor got a warning"; ((FAIL++)); else ((PASS++)); fi
 if grep -qF 'scripts/maint.py: no requires-python' <<<"$hk_out"; then
     echo "  FAIL [python-floor] a root script hooks.json does not name was checked"; ((FAIL++)); else ((PASS++)); fi
+# hooks.json has its own rule (VENV); its uv run of a shipped hook script must
+# not get the agent-call warning as well.
+if grep -F 'hooks/hooks.json' <<<"$hk_out" | grep -qF 'starts uv in the session'; then
+    echo "  FAIL [agent-uv] hooks.json got the agent-call warning; it has its own rule"; ((FAIL++)); else ((PASS++)); fi
 
 # Root SKILL.md layout, as in pagerangers-skill: repo/scripts is the skill's
 # scripts/, and a 100644 hook script there still needs the floor.

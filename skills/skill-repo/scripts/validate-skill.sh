@@ -69,9 +69,11 @@ done
 # executable scripts/*.py declares `requires-python = ">=3.11"` (3.11 is the
 # oldest Python upstream still supports) in a PEP 723 block and starts with
 # the shebang `#!/usr/bin/env -S uv run --script`, and the docs that start it
-# write `uv run <path>.py`. uv reads the block only when the script path
-# follows `uv run`; `uv run python x.py` takes the interpreter from
-# `.python-version` or the system unless `--python` names one. Non-executable
+# write `uv run <path>.py` (since skill-repo-skill#518 in a two-step form that
+# keeps uv out of the project directory, reported as AGENTUV). uv reads the
+# block only when the script path follows `uv run`; `uv run python x.py`
+# takes the interpreter from `.python-version` or the system unless
+# `--python` names one. Non-executable
 # .py files are modules loaded by path and are not checked, and a call is
 # reported only when it names a script the repository ships, so example code
 # in a reference stays quiet. Errors since every netresearch skill repository
@@ -250,6 +252,42 @@ for doc in map(Path, sys.argv[3:]):
             shown = m.group(0).replace('\\"', "").replace('"', "")
             # warning() prints with `echo -e`; a Windows path's `\c` would end it.
             print(f"CALL {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
+    # An agent starts a documented `uv run` in the session's directory, where
+    # uv executes a .venv interpreter it finds there or above (CWE-427,
+    # skill-repo-skill#518). Accepted only in the two-step form on one logical
+    # line: PY=$(env -u ... uv python find --system --directory DIR ...) &&
+    # env -u ... uv run --python "$PY" <script>. The steps must be joined by
+    # &&: after `;` an empty PY reaches uv run, which then takes the .venv.
+    # hooks.json has its own rule. A direct start through the script's uv
+    # shebang is not detected (skill-repo-skill#522).
+    if doc.name == "hooks.json":
+        continue
+    # The first step, then only `&&`-joined commands up to this uv run: a second
+    # script may reuse PY, but a `;` or `||` would let an empty PY through.
+    def two_step_before(before):
+        first = re.search(
+            r"\bPY=\"?\$\(\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+uv\s+python\s+find"
+            r"\s+--system\s+--directory\s+[^)\s][^)]*\)\"?\s*&&",
+            before,
+        )
+        return bool(first) and bool(re.fullmatch(
+            r"(?:[^;|]*&&)?\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+", before[first.end():]
+        ))
+
+    for n, line in logical:
+        for m in re.finditer(r"(?<![\w.-])uv\s+run\b", line):
+            seg = re.split(r"[;&|`)]", line[m.end():])[0]
+            if not [s for s in re.findall(r"[/\\]([\w-]+\.py)\b", seg) if s in shipped]:
+                continue
+            before = line[: m.start()]
+            # --python must stand before the script path: after it, uv passes it
+            # to the script as an argument and picks the interpreter itself.
+            script_at = re.search(r"[/\\][\w-]+\.py\b", seg).start()
+            py_opt = re.search(r"(?:^|\s)--python[ =]\"?\$\{?PY\}?\"?(?=\s|$)", seg)
+            if two_step_before(before) and py_opt and py_opt.start() < script_at:
+                continue
+            shown = ("uv run" + seg).strip().replace('\\"', "").replace('"', "")
+            print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
 PYEOF
 }
 
@@ -260,8 +298,9 @@ py_floor_report() {
         case "$line" in
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
-            "CALL "*) error "${line#CALL } - start Python scripts with 'uv run <path>.py' (or 'uv run --python 3.11 python ...'), not python3 (macOS python3 is 3.9)" ;;
+            "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
+            "AGENTUV "*) warning "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
@@ -367,6 +406,12 @@ validate_skill_md() {
             ' | sed -e 's/^-$//' -e '/^$/d')
             if [[ -n "$at_tokens" ]] && grep -qE '^(Bash$|Bash\(([^)]*[^.[:alnum:]_])?(bash|sh|python3?|uv|node|perl|ruby):\*)' <<<"$at_tokens"; then
                 warning "$rel ships scripts/ but allowed-tools grants an interpreter (or bare Bash) - name the scripts instead, e.g. Bash(\${CLAUDE_SKILL_DIR}/scripts/*); see repository-quality-rules.md"
+            fi
+            # A Bash(uv run ...) grant starts the plain form without a prompt, and
+            # the plain form can execute a .venv interpreter from the project
+            # (skill-repo-skill#518). A warning until the fleet is moved.
+            if [[ -n "$at_tokens" ]] && grep -qE '^Bash\(uv run([[:space:]:)]|$)' <<<"$at_tokens"; then
+                warning "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
             fi
         fi
 

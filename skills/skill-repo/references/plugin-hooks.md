@@ -133,7 +133,10 @@ A script that starts `uv run` itself from there repeats `--directory` and
 the cleared environment for that call. `--directory` needs uv 0.4.16 or
 later. The search still walks up from the plugin root, so a `.venv` above
 it (for example `~/.venv`) is used; that directory belongs to the user, as
-does every directory on `PATH`.
+does every directory on `PATH`. A script that the agent starts from
+`SKILL.md`, `references/` or `commands/` needs its working directory in the
+project, so it uses the two-step form in `repository-quality-rules.md`,
+section "Python-Skripte", instead of `--directory`.
 
 `validate-skill.sh` accepts a `uv` call in `hooks/hooks.json` only in the
 forms above: `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline]` or
