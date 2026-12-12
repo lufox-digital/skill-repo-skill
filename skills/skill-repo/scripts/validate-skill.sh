@@ -633,7 +633,10 @@ for doc in map(Path, sys.argv[3:]):
             if pwsh_warns(line, pwsh_state.setdefault(pwsh_block[n], {"clean": False, "var": None, "guard": False})):
                 shown = " ".join(line.split()).replace('"', "")
                 print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
-            continue
+            # Only the uv run lines are PowerShell's own; a direct start
+            # (python3 x.py) still meets the checks below.
+            if PS_RUN.search(line):
+                continue
         # The inline code spans are the commands of a prose line; a line
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
