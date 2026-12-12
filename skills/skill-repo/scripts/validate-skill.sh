@@ -167,6 +167,10 @@ if not skill and hooks.is_file():
     # plugin root or a directory below it: no `..` segment that climbs out.
     SAFE_UV = re.compile(
         r'\benv -u VIRTUAL_ENV -u CONDA_PREFIX (?:/[^\s"\'$]*/)?uv (?P<sub>run(?: --offline)?|python find)'
+        # The Python floor (plugin-hooks.md): a quoted specifier or a bare
+        # version. A path would name an interpreter, maybe in the project.
+        # Not on `uv python find`, which takes the specifier as its argument.
+        r'(?:(?<!find) --python (?:"[<>=~!0-9., *]+"|\'[<>=~!0-9., *]+\'|[0-9][0-9.]*))?'
         r' --directory "?\$\{CLAUDE_PLUGIN_ROOT\}(?:/(?!\.\.(?![^\s"\'/]))[^\s"\'/]*)*"?(?=\s|$)'
     )
     UV_WORD = re.compile(r"(?<![\w.-])uv(?![\w./-])")

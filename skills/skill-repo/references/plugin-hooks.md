@@ -80,9 +80,9 @@ Decide per hook which way a failure to start should fall:
 
 | Hook | Command | A start failure |
 |---|---|---|
-| Guard (it denies) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/guard.py"` with `"onFailure": "block"` | blocks: a guard that cannot run must not silently let everything through |
-| Hint (it only adds context; it denies, if at all, through JSON) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/hint.py" \|\| true` | lets the call through |
-| Guard that blocks with its own exit 2 but is documented as fail-open | `if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory "${CLAUDE_PLUGIN_ROOT}" --no-python-downloads ">=3.11" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/gate.py"; fi` | lets the call through; once it runs, its exit 2 still blocks |
+| Guard (it denies) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python ">=3.11" --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/guard.py"` with `"onFailure": "block"` | blocks: a guard that cannot run must not silently let everything through |
+| Hint (it only adds context; it denies, if at all, through JSON) | `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python ">=3.11" --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/hint.py" \|\| true` | lets the call through |
+| Guard that blocks with its own exit 2 but is documented as fail-open | `if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory "${CLAUDE_PLUGIN_ROOT}" --no-python-downloads ">=3.11" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python ">=3.11" --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/…/gate.py"; fi` | lets the call through; once it runs, its exit 2 still blocks |
 
 `|| true` would turn the third hook's own exit 2 into a pass, so it never
 blocks; the bare guard form would block every call on a machine without
@@ -91,6 +91,27 @@ on `python:3.9-slim` without starting the script, and passes the script's exit
 2 through on `python:3.12-slim`. Without uv the test fails and the hook is
 skipped. The script must declare only standard-library dependencies, because
 `--offline` makes a package missing from uv's cache an exit 2.
+
+**Name the Python floor in the `uv run` itself.** Without `--python`, uv
+takes the version from a `.python-version` in the plugin root. A file that
+pins a patch release the machine lacks makes `uv run --offline` exit 2 with
+"No interpreter found for Python 3.13.99". Measured with uv 0.13.13 and that
+pin: the hint form hid its hint, and the fail-open guard form returned exit 2,
+which blocks, because its `uv python find ">=3.11"` test passed and only the
+run failed. With `--python ">=3.11"` both ran on the installed 3.15.2, and the
+guard's own exit 2 still came through.
+
+The value is the script's own `requires-python`, copied, and the same value
+goes into the `uv python find` test. `">=3.11"` above is the fleet floor; a
+script that declares `">=3.12"` writes `--python ">=3.12"`. A request below the
+script's floor wins over it: measured, `--python 3.12` started a script that
+declares `">=3.14"` on 3.12 with only a warning, and a script using newer
+syntax then fails with exit 1, which lets the call through. The guard form without `--offline`
+needs the floor too: without it uv tries to download the pinned release, and a
+release that does not exist ends in exit 2. Quote the specifier: unquoted,
+`>=3.11` is a shell redirect. `validate-skill.sh` accepts `--python` with a
+quoted specifier or a bare version number directly after `run` or
+`run --offline`, before `--directory`.
 
 `onFailure: "block"` turns every failure of the hook — crash, timeout, missing
 uv — into a block. Claude Code honours it from v2.1.295; older clients ignore
