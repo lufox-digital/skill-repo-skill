@@ -836,9 +836,27 @@ printf '%b\nprint(1)\n' "$good_head" > "$nested_dir/skills/d/scripts/x.py"; chmo
 printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee references/topic/r.md.\n' > "$nested_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
 printf '# R\n\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py\n' > "$nested_dir/skills/d/references/topic/r.md"
-if grep -qF 'references/topic/r.md:3' <<<"$(run_validator fallback "$nested_dir")"; then ((PASS++)); else
+# The location and the uv diagnostic must sit on one WARNING line.
+if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a references/ subdirectory warns"; ((FAIL++)); fi
+# A reference that is a symlink to a regular file is read too.
+mv "$nested_dir/skills/d/references/topic/r.md" "$nested_dir/extra.md"
+ln -s ../../../../extra.md "$nested_dir/skills/d/references/topic/r.md"
+if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+    echo "  FAIL [python-floor] a uv run in a symlinked reference warns"; ((FAIL++)); fi
 rm -rf "$nested_dir"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'Run ``uv run ${CLAUDE_SKILL_DIR}/scripts/x.py``.' 'starts uv in the session' present \
+    "a uv run in a double-backtick code span warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'Run `uv run ${CLAUDE_SKILL_DIR}/scripts/x.py'$'\n''  --help`.' 'starts uv in the session' present \
+    "a uv run in a code span that closes on the next line warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" '"${CLAUDE_SKILL_DIR}/scripts/sync.v2.py" --help' 'starts a shipped script by its path' present \
+    "a direct start of a script with a dot in its name warns" sync.v2.py
+deep_line="$(printf '%.0s(' {1..3000})"
+py_case 755 "$good_head" "$deep_line"$'\n\n'"$uv_line" 'starts uv in the session' present \
+    "a line nested too deep for the parser does not stop the scan"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" '"${CLAUDE_SKILL_DIR}/scripts/x.py" --help' 'SKILL.md:10: ${CLAUDE_SKILL_DIR}/scripts/x.py --help - starts a shipped script by its path' present \
     "a direct start by path warns"

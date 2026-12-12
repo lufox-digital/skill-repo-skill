@@ -291,8 +291,22 @@ def strip_env(words):
     return unset, words[j:]
 
 
+def code_spans(line):
+    # A code span opens and closes with backtick runs of equal length. A run
+    # without its closing run opens a span that continues on the next line.
+    spans, i = [], 0
+    while m := re.compile(r"`+").search(line, i):
+        close = re.compile(r"(?<!`)" + m.group(0) + r"(?!`)").search(line, m.end())
+        if not close:
+            spans.append(line[m.end():].strip())
+            break
+        spans.append(line[m.end():close.start()].strip())
+        i = close.end()
+    return spans
+
+
 def shipped_path(word):
-    m = re.search(r"[/\\]([\w-]+\.py)$", word)
+    m = re.search(r"[/\\]([^/\\]+\.py)$", word)
     return bool(m) and m.group(1) in shipped
 
 
@@ -511,8 +525,14 @@ for doc in map(Path, sys.argv[3:]):
         # The inline code spans are the commands of a prose line; a line
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
-        for text in [line] if raw else line.split("`")[1::2]:
-            for kind, _ in agent_starts(text, n in fenced):
+        for text in [line] if raw else code_spans(line):
+            try:
+                starts = list(agent_starts(text, n in fenced))
+            except RecursionError:
+                # A line nested too deep for the parser is skipped, so the
+                # scan of the remaining lines and documents goes on.
+                continue
+            for kind, _ in starts:
                 shown = " ".join(text.split()).replace('\\"', "").replace('"', "")
                 print(f"{kind} {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
 PYEOF
@@ -818,8 +838,9 @@ PYEOF
         local -a py_docs=("$skill_dir/SKILL.md")
         # Subdirectories of references/ included: a skill can sort its
         # references by topic, and the agent reads those files the same way.
-        while IFS= read -r -d '' f; do py_docs+=("$f"); done \
-            < <(find "$skill_dir/references" -name '*.md' -type f -print0 2>/dev/null | sort -z)
+        # A symlink counts when it resolves to a regular file.
+        while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then py_docs+=("$f"); fi; done \
+            < <(find "$skill_dir/references" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
     fi
 
