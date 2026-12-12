@@ -99,7 +99,14 @@ pins a patch release the machine lacks makes `uv run --offline` exit 2 with
 pin: the hint form hid its hint, and the fail-open guard form returned exit 2,
 which blocks, because its `uv python find ">=3.11"` test passed and only the
 run failed. With `--python ">=3.11"` both ran on the installed 3.15.2, and the
-guard's own exit 2 still came through. The guard form without `--offline`
+guard's own exit 2 still came through.
+
+The value is the script's own `requires-python`, copied, and the same value
+goes into the `uv python find` test. `">=3.11"` above is the fleet floor; a
+script that declares `">=3.12"` writes `--python ">=3.12"`. A request below the
+script's floor wins over it: measured, `--python 3.12` started a script that
+declares `">=3.14"` on 3.12 with only a warning, and a script using newer
+syntax then fails with exit 1, which lets the call through. The guard form without `--offline`
 needs the floor too: without it uv tries to download the pinned release, and a
 release that does not exist ends in exit 2. Quote the specifier: unquoted,
 `>=3.11` is a shell redirect. `validate-skill.sh` accepts `--python` with a
