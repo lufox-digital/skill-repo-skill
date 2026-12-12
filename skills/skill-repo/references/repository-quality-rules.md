@@ -93,7 +93,7 @@ allowed-tools: Bash(bash:*) Read Glob Grep
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/*) Read Glob Grep
 ```
 
-Beide Formen gehören in die Zeile: ein Muster greift über das Präfix, und `./foo.sh` und `bash foo.sh` haben verschiedene. Wer Python-Skripte mitliefert, braucht `Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*)` zusätzlich, nicht `python3`; warum, steht unter [Python-Skripte](#python-skripte).
+Beide Formen gehören in die Zeile: ein Muster greift über das Präfix, und `./foo.sh` und `bash foo.sh` haben verschiedene. Python-Skripte bekommen keine Regel: Sie starten in der zweistufigen Form aus [Python-Skripte](#python-skripte), die mit `PY=$(` beginnt, und auf diese Form passt kein Präfix `Bash(uv run …)`. Ohne passende Regel fragt Claude Code vor dem Start nach. Eine Regel `Bash(uv run …)` gibt dagegen das einfache `uv run` frei, das ein `.venv` aus dem Projekt ausführen kann; `validate-skill.sh` meldet sie als Warnung.
 
 Das Muster begrenzt auf ein Präfix, nicht auf eine Dateimenge: `*` schließt `/` ein, ein Aufruf mit `..` im Pfad liegt also formal noch darin. Wer eine harte Grenze braucht, zählt die Skripte einzeln auf — das kostet einen Eintrag je Skript und muss beim nächsten neuen Skript nachgezogen werden. Für die meisten Skills ist das Verzeichnismuster der richtige Tausch, solange man es als das liest, was es ist.
 
@@ -111,7 +111,7 @@ Nach dem Umstellen einmal im Standardmodus durchlaufen, mit unveränderten Einst
 
 ## Python-Skripte
 
-**Regel: Ein ausführbares `scripts/*.py` eines Skills verlangt Python 3.11 oder neuer und wird mit `uv run` gestartet. Dasselbe gilt für ein Skript im Repo-Root `scripts/` oder in `hooks/`, das ein Hook aus `hooks/hooks.json` startet.**
+**Regel: Ein ausführbares `scripts/*.py` eines Skills verlangt Python 3.11 oder neuer und wird über uv gestartet, aus `SKILL.md`, `references/` und `commands/` in der zweistufigen Form unten. Dasselbe gilt für ein Skript im Repo-Root `scripts/` oder in `hooks/`, das ein Hook aus `hooks/hooks.json` startet.**
 
 3.11 ist die älteste Python-Version, die upstream noch pflegt: 3.10 ist seit dem 2026-10-01 end-of-life. `python3` startet dagegen den Interpreter, der auf dem Host zuerst im `PATH` liegt. Auf macOS mit den Command Line Tools ist das 3.9.6. Dort brach `detect-mechanical.py` aus `retro-skill` an `itertools.pairwise` ab ([retro-skill#201](https://github.com/lufox-digital/retro-skill/issues/201)), und vier weitere Skripte desselben Skills hätten an `datetime.UTC` abgebrochen.
 
@@ -130,7 +130,17 @@ Jedes ausführbare Skript trägt einen Block nach PEP 723 und diesen Shebang:
 # ///
 ```
 
-`SKILL.md` und `references/` starten das Skript mit `uv run ${CLAUDE_SKILL_DIR}/scripts/x.py`. uv liest `requires-python` und wählt einen passenden Interpreter, auch wenn das Projekt des Nutzers eine `.python-version` mit 3.9 trägt; fehlt einer, lädt uv ihn herunter. Der Block allein schützt nicht, solange die Doku `python3 x.py` schreibt: dann liest niemand den Block. Das gilt auch für `uv run python x.py` und `uv run --with … python3 x.py`: uv liest den Block nur, wenn der Skriptpfad direkt auf `uv run` folgt, und nimmt sonst den Interpreter aus `.python-version` oder vom System. Wer einen Interpreter ausdrücklich braucht, schreibt `uv run --python 3.11 python x.py`. Darum gehören Block und Aufruf in denselben Commit.
+`SKILL.md`, `references/` und die Slash-Commands unter `commands/` starten das Skript in zwei Schritten, in einer Zeile:
+
+```bash
+PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"
+```
+
+Der Agent startet das Skript im Verzeichnis der Sitzung, also im Projekt des Nutzers oder in einem Repository, das er gerade geklont hat. `uv run` und `uv python find` suchen dort und in jedem Elternverzeichnis nach einem `.venv` und führen dessen `bin/python3` aus. Ein Repository mit eigenem `.venv/` bringt so seinen Code zur Ausführung (CWE-427, [skill-repo-skill#518](https://github.com/lufox-digital/skill-repo-skill/issues/518)). `--no-project`, `--isolated`, `--no-config`, `--script`, `--project` und `--python-preference only-system` verhindern das nicht. Gemessen ist das mit uv 0.13.13 und frischem Cache je Fall, denn eine schon angelegte Umgebung verdeckt den Aufruf. `--directory` verhindert es, verlegt aber auch das Arbeitsverzeichnis des Skripts, und relative Pfade des Nutzers zeigen dann ins Skill-Verzeichnis.
+
+Die zwei Schritte trennen beides. `uv python find --system` sucht vom Skill-Verzeichnis aus einen Interpreter ab 3.11 und lässt virtuelle Umgebungen aus. `uv run --python "$PY"` startet das Skript mit genau diesem Interpreter im Verzeichnis der Sitzung und liest weiter den PEP-723-Block. `env -u` löscht ein aktives `VIRTUAL_ENV` oder `CONDA_PREFIX`, das uv sonst vorzieht. Anders als ein einfaches `uv run` lädt die Form keinen Interpreter herunter: Fehlt einer ab 3.11, endet der erste Schritt mit Exit 2 und `No interpreter found for Python >=3.11`, und `uv python install 3.13` behebt das. Auf die Form passt keine Regel in `allowed-tools`, Claude Code fragt vor dem Start nach.
+
+Der Block allein schützt nicht, solange die Doku `python3 x.py` schreibt: dann liest niemand den Block. Das gilt auch für `uv run python x.py` und `uv run --with … python3 x.py`: uv liest den Block nur, wenn der Skriptpfad direkt auf `uv run` folgt, und nimmt sonst den Interpreter aus `.python-version` oder vom System. Darum gehören Block und Aufruf in denselben Commit.
 
 Nicht ausführbare `.py`-Dateien sind Module, die ein anderes Skript per Pfad lädt; sie brauchen keinen Block. Ausgenommen ist eine Datei, die `hooks/hooks.json` nennt: Der Hook startet sie mit `env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_PLUGIN_ROOT}" "<pfad>"`, dafür braucht sie kein Ausführungsbit, aber den Block, und die Prüfung verlangt ihn auch bei 100644. Wie der Hook-Befehl aussieht, ob ein Startfehler blockiert oder durchlässt, warum ein Hinweis-Hook `--offline` braucht und warum jeder Hook `--directory` braucht, steht in `plugin-hooks.md`, Abschnitt „Start the hook script“. Die `compatibility`-Zeile der `SKILL.md` nennt uv und die Mindestversion, z. B. `"Requires uv (runs the scripts on Python 3.11 or later), jq."`.
 
@@ -141,6 +151,8 @@ Ein Diagnose-Skript, das fehlende Abhängigkeiten melden soll, deklariert keine,
 - jedes ausführbare `scripts/*.py` eines Skills ohne `requires-python` mit mindestens 3.11, und ebenso jedes Root-`scripts/*.py` oder `hooks/*.py`, das `hooks/hooks.json` nennt; ein Hook startet es bei jedem passenden Tool-Aufruf,
 - jedes solche Skript mit Block, aber ohne den Shebang oben, denn direkt gestartet nimmt es sonst das `python3` des Hosts,
 - jeden Aufruf eines mitgelieferten Skripts unter `scripts/` oder `hooks/` über `python3`, `python` oder `py -3` in `SKILL.md`, `references/`, den Slash-Commands unter `commands/*.md` und in `hooks/hooks.json`. Aus `commands/retro.md` kam der Absturz. Ein Aufruf über eine mit `\` fortgesetzte Zeile zählt als ein Befehl. Ausgenommen ist nur `uv run --python X python …` im selben Befehl. Ein Skript, das das Repo nicht mitliefert, etwa in Beispielcode, meldet die Prüfung nicht.
+
+Als Warnung, bis die Skills der Flotte umgestellt sind, meldet sie jedes `uv run` in `SKILL.md`, `references/` und `commands/*.md`, das ein mitgeliefertes Skript startet und nicht in derselben Zeile der zweistufigen Form folgt, und eine Regel `Bash(uv run …)` in `allowed-tools`. `hooks/hooks.json` prüft dafür die Hook-Regel aus `plugin-hooks.md`.
 
 Als Warnung meldet sie außerdem in `hooks/hooks.json` jeden Befehl ohne `args`, in dem `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` oder `${CLAUDE_PROJECT_DIR}` nicht in doppelten Anführungszeichen steht. Einfache genügen nicht: Die äußere Shell reicht den Platzhalter dann unexpandiert weiter, als wörtlichen Pfad oder an ein inneres `sh -c '…'`, das ihn expandiert und am Leerzeichen trennt.
 

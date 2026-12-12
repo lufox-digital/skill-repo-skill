@@ -60,7 +60,9 @@ by its SHA-256. Capture artifacts outside the agent's writable evaluation input.
 ```
 
 Change into the run directory, then run
-`uv run /absolute/path/to/skill/scripts/validate-agent-evidence.py run.json`.
+`PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory /absolute/path/to/skill ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" /absolute/path/to/skill/scripts/validate-agent-evidence.py run.json`.
+The two steps keep uv from executing a `.venv` in the run directory
+(`repository-quality-rules.md`, section "Python-Skripte").
 The run record must resolve inside the working directory, including through
 symlinks; its artifacts must resolve beside it or in its subdirectories.
 The script emits JSON and exits 0 for a measured pass, 1 for a measured failure,
