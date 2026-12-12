@@ -464,7 +464,7 @@ def ps_statements(line):
     return [s for s in out + [buf] if s.strip()]
 
 
-PS_ASSIGN = re.compile(r"^\s*\$(\w+)\s*=", re.I)
+PS_ASSIGN = re.compile(r"^\s*\$\{?(\w+)\}?\s*=", re.I)
 
 
 def pwsh_check(line, st):
@@ -497,10 +497,10 @@ def pwsh_check(line, st):
         if not runs:
             rest.append(s)
             continue
+        # Every uv run of a .py in a PowerShell block needs the form, whose
+        # script it starts: telling a shipped, a foreign and a user script
+        # apart in PowerShell syntax is more than this check can promise.
         for r in runs:
-            word = r.group("script").strip("\"'")
-            if not (shipped_path("/" + re.split(r"[/\\]", word)[-1]) or foreign_path(word)):
-                continue
             if not (st["var"] and re.search(r"--python\s+\$" + re.escape(st["var"]) + r"(?![\w])", r.group("opts"), re.I)):
                 warns = True
     return warns, rest

@@ -959,6 +959,13 @@ py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guar
     "a direct start before a valid PowerShell uv run on one line warns"
 py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" 'Write-Host found' "$ps_guard" "$ps_run")" 'starts uv in the session' present \
     "a statement between the PowerShell lookup and the throw warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guard" '${py} = '"''" "$ps_run")" 'starts uv in the session' present \
+    "a PowerShell uv run after a braced reassignment warns"
+py_case 755 "$good_head" "$(ps_block powershell 'uv run "<JIRA>/workflow/jira-transition.py" list X-1')" 'starts uv in the session' present \
+    "a PowerShell uv run of a placeholder path warns"
+py_case 755 "$good_head" "$(ps_block powershell 'uv run .\tools\mine.py')" 'starts uv in the session' present \
+    "a PowerShell uv run of a script the repository does not ship warns"
 py_case 755 "$good_head" "$(ps_block pwsh "$ps_clean" "$ps_find" "$ps_run")" 'starts uv in the session' present \
     "the PowerShell form without the throw line warns"
 py_case 755 "$good_head" "$(ps_block powershell "$ps_find" "$ps_guard" "$ps_run")" 'starts uv in the session' present \
