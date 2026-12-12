@@ -1145,15 +1145,22 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX \"${CLAUDE_PROJECT_DIR}\"/bin/uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_projuv.py\" || true"},' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX /usr/local/bin/uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_pathuv.py\" || true"},' \
     '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/v_qvar.py"},' \
-    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}\"/scripts/q_qvar.py || true"}' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}\"/scripts/q_qvar.py || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_pyhint.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_pyguard.py\"", "onFailure": "block"},' \
+    '  {"type": "command", "command": "if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"${CLAUDE_PLUGIN_ROOT}\" --no-python-downloads \">=3.11\" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/q_pygate.py\"; fi"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python 3.12 --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_pybare.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python .venv/bin/python --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pypath.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python >=3.11 --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyredir.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" >/dev/null && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyfind.py\""}' \
     ']}]}}' > "$v_dir/hooks/hooks.json"
 v_out="$(cd "$v_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$v_dir"
-for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py; do
+for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py v_pypath.py v_pyredir.py v_pyfind.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
         echo "  FAIL [hook-uv-dir] expected an ERROR for $want"; ((FAIL++)); fi
 done
-for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb.py q_pathuv.py q_qvar.py; do
+for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb.py q_pathuv.py q_qvar.py q_pyhint.py q_pyguard.py q_pygate.py q_pybare.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -qF -- "$quiet"; then
         echo "  FAIL [hook-uv-dir] $quiet keeps uv out of the project and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
