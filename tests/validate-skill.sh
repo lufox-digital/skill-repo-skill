@@ -845,6 +845,20 @@ ln -s ../../../../extra.md "$nested_dir/skills/d/references/topic/r.md"
 if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a symlinked reference warns"; ((FAIL++)); fi
 rm -rf "$nested_dir"
+# A script outside scripts/ (core/) and a runbook in workflows/ count too.
+other_dir="$(mktemp -d)"; mkdir -p "$other_dir/skills/d/core" "$other_dir/skills/d/workflows" "$other_dir/tests"
+printf '%s\n' "$PY_MANIFEST" > "$other_dir/plugin.json"
+printf '%b\nprint(1)\n' "$good_head" > "$other_dir/skills/d/core/search.py"; chmod 755 "$other_dir/skills/d/core/search.py"
+printf 'print(1)\n' > "$other_dir/tests/fixture.py"
+printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee workflows/w.md.\n' > "$other_dir/skills/d/SKILL.md"
+# shellcheck disable=SC2016
+printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run ${CLAUDE_SKILL_DIR}/tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
+other_out="$(run_validator fallback "$other_dir")"
+if grep -F 'WARNING' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+    echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
+if ! grep -qF 'workflows/w.md:4' <<<"$other_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a .py under tests/ is not a shipped script"; ((FAIL++)); fi
+rm -rf "$other_dir"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'Run ``uv run ${CLAUDE_SKILL_DIR}/scripts/x.py``.' 'starts uv in the session' present \
     "a uv run in a double-backtick code span warns"

@@ -213,10 +213,10 @@ if not skill and hooks.is_file():
                     if project_env(full):
                         print(f"VENV {hooks.relative_to(repo)}: " + full.replace("\\", "\\\\"))
 
-shipped = {p.name for p in repo.glob("skills/*/scripts/*.py")}
-for d in (skill / "scripts" if skill else None, repo / "scripts", repo / "hooks"):
-    if d:
-        shipped |= {p.name for p in d.glob("*.py")}
+# Every Python file the repository ships counts, wherever it lives: a skill
+# can keep its scripts in core/, workflow/ or utility/ next to scripts/.
+SKIP = {".git", ".venv", "venv", "node_modules", "vendor", "__pycache__", "tests", "test"}
+shipped = {p.name for p in repo.rglob("*.py") if not SKIP & set(p.relative_to(repo).parts[:-1])}
 
 # Disjoint alternatives (`$(` only as a substitution; `-X`/`-W` with their
 # argument or any other option): no exponential backtracking.
@@ -882,11 +882,12 @@ PYEOF
     # commands/*.md and hooks/hooks.json are checked once at repository level.
     if [[ -n "$skill_dir" ]]; then
         local -a py_docs=("$skill_dir/SKILL.md")
-        # Subdirectories of references/ included: a skill can sort its
-        # references by topic, and the agent reads those files the same way.
-        # A symlink counts when it resolves to a regular file.
+        # Subdirectories of references/ included, and workflows/: a skill can
+        # sort its references by topic or keep runbooks, and the agent reads
+        # those files the same way. A symlink counts when it resolves to a
+        # regular file.
         while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then py_docs+=("$f"); fi; done \
-            < <(find "$skill_dir/references" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+            < <(find "$skill_dir/references" "$skill_dir/workflows" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
     fi
 
