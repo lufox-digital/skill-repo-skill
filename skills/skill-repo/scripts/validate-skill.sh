@@ -184,10 +184,11 @@ if not skill and hooks.is_file():
             if any(m.start() <= ref.start() < m.end() for m in safe):
                 continue  # the --directory value of a canonical call
             target = repo / ref.group(1)
-            # A FIFO or device (a symlink to /dev/zero) would never finish the read.
-            if not target.is_file():
-                continue
             try:
+                # A FIFO or device (a symlink to /dev/zero) would never finish
+                # the read. is_file() can raise too, e.g. for an overlong name.
+                if not target.is_file():
+                    continue
                 first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
             except OSError:
                 continue

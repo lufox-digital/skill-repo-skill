@@ -1092,8 +1092,13 @@ ln -s v_fifo "$s_dir/scripts/v_special.py"
 printf '%s\n' "$PY_MANIFEST" > "$s_dir/plugin.json"
 printf -- '---\nname: d\ndescription: "Use when exercising the hook special-file check."\n---\n\n# D\n' > "$s_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
+# A name longer than 255 bytes makes is_file() raise ENAMETOOLONG; the scan
+# must skip that hook and go on.
+long="$(printf 'x%.0s' {1..300})"
+# shellcheck disable=SC2016
 printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/v_special.py\""},' \
+    '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/'"$long"'.py\""},' \
     '  {"type": "command", "command": "uv run \"${CLAUDE_PLUGIN_ROOT}/scripts/s_after.py\""}' \
     ']}]}}' > "$s_dir/hooks/hooks.json"
 s_out="$(cd "$s_dir" && PYTHONPATH="$SHIM" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
@@ -1101,7 +1106,7 @@ rm -rf "$s_dir"
 if [[ $s_rc -eq 124 ]]; then
     echo "  FAIL [hook-special] the validator stalled on a FIFO hook target"; ((FAIL++))
 elif grep -F 'keep uv' <<<"$s_out" | grep -F -- s_after.py | grep -qF 'ERROR:'; then ((PASS++)); else
-    echo "  FAIL [hook-special] the scan stopped at a FIFO hook target: no ERROR for s_after.py"; ((FAIL++)); fi
+    echo "  FAIL [hook-special] the scan stopped at a FIFO or overlong hook target: no ERROR for s_after.py"; ((FAIL++)); fi
 
 echo "== Organisation reusables are called at @main =="
 # reusable_case <name> <want> <workflow line> <label>
