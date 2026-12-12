@@ -778,6 +778,15 @@ fenced_path=$'```bash\n${CLAUDE_SKILL_DIR}/scripts/x.py\n```'
 py_case 755 "$good_head" "$fenced_path" 'starts a shipped script by its path' present \
     "a path alone in a fenced block is a start"
 # shellcheck disable=SC2016
+py_case 755 "$good_head" '[ $# -gt 0 ] && uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" "$@"' 'starts uv in the session' present \
+    "a uv run after the argument count warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'ROOM=#ops:matrix.org uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" "$ROOM" hello' 'starts uv in the session' present \
+    "a uv run after a word with # warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX timeout 60 uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' absent \
+    "env -u before a wrapper is quiet"
+# shellcheck disable=SC2016
 py_case 755 "$good_head" 'if PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" --check; then echo ok; fi' 'starts uv in the session' absent \
     "the two-step form after if is quiet"
 # shellcheck disable=SC2016

@@ -352,7 +352,8 @@ def check(cmds, raw, nested=False):
         pos = next((k for k in range(len(rest) - 1) if rest[k:k + 2] == ["uv", "run"]), None)
         if pos:
             env_at = max((k for k in range(pos) if rest[k] == "env"), default=None)
-            unset = strip_env(rest[env_at:])[0] if env_at is not None else set()
+            if env_at is not None:
+                unset = strip_env(rest[env_at:])[0]
             rest = rest[pos:]
         if rest[:2] == ["uv", "run"]:
             at = next((k for k, w in enumerate(rest) if shipped_path(w)), None)
@@ -401,10 +402,30 @@ def open_quote(text):
 UVRUN = re.compile(r"(?<![\w.-])uv\s+run\b\S*(?:\s+\S+)*?\s+\S*[/\\]([\w-]+\.py)\b")
 
 
+def strip_comment(text):
+    """Cut an unquoted "#" that starts a word, as bash does; $# and a#b stay."""
+    i, q = 0, None
+    while i < len(text):
+        c = text[i]
+        if q is None:
+            if c == "\\":
+                i += 1
+            elif c in "'\"":
+                q = c
+            elif c == "#" and (i == 0 or text[i - 1] in " \t;&|()"):
+                return text[:i]
+        elif c == q:
+            q = None
+        elif q == '"' and c == "\\":
+            i += 1
+        i += 1
+    return text
+
+
 def agent_starts(text, raw, nested=False):
     # A placeholder such as <user> or <this session's transcript> is one word
     # to the reader; to shlex it is two redirections, or an open quote.
-    text = re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text)
+    text = strip_comment(re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text))
     toks = None
     # A quote opened here may close on a later line (a multi-line message):
     # close it to read this line.
@@ -412,6 +433,7 @@ def agent_starts(text, raw, nested=False):
         try:
             lx = shlex.shlex(text + tail, posix=True, punctuation_chars=True)
             lx.whitespace_split = True
+            lx.commenters = ""
             toks = []
             for t in lx:
                 toks.extend((split_ops(t) if t and set(t) <= set("();|&") else None) or [t])
