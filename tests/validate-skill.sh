@@ -273,6 +273,9 @@ atuv_case() { # atuv_case <allowed-tools line> <expect:warn|quiet> <label>
 # shellcheck disable=SC2016
 atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' warn 'uv run grant'
 atuv_case 'allowed-tools: Bash(uv run:*) Read' warn 'uv run prefix grant'
+atuv_case 'allowed-tools: Bash(uv:*) Read' warn 'uv prefix grant'
+atuv_case 'allowed-tools: Bash(uv *) Read' warn 'uv wildcard grant'
+atuv_case 'allowed-tools: Bash(uvx:*) Read' quiet 'uvx grant'
 # shellcheck disable=SC2016
 atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Read' quiet 'scripts grant without uv run'
 # Single-quoted on purpose: the validator must see the variable unexpanded,
@@ -747,6 +750,24 @@ py_case 755 "$good_head" 'if uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" --check; 
 py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"' 'starts uv in the session' present \
     "a first step with an empty --directory warns"
 # shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" ROOM "message" --no-prefix   # bot commands (!hookshot …) need it' 'starts uv in the session' absent \
+    "a trailing comment with parentheses is quiet"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" "#ops:matrix.org" "**Deployed** to' 'starts uv in the session' absent \
+    "a quote that closes on a later line is quiet"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" "#ops:matrix.org" "**Deployed** to' 'starts uv in the session' present \
+    "a plain uv run before a quote that closes on a later line warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'if PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py" --check; then echo ok; fi' 'starts uv in the session' absent \
+    "the two-step form after if is quiet"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'RUN uv run scripts/x.py' 'starts uv in the session' present \
+    "a Dockerfile RUN line with uv run warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" '(cd /tmp && uv run "${CLAUDE_SKILL_DIR}/scripts/x.py")' 'starts uv in the session' present \
+    "a uv run in a subshell warns"
+# shellcheck disable=SC2016
 fenced=$'```bash\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py "$ROOM" \'**Install:** `/install`\'\n```'
 py_case 755 "$good_head" "$fenced" 'starts uv in the session' present \
     "a uv run in a fenced block warns although the line holds a backtick"
@@ -775,6 +796,16 @@ py_case 755 "$good_head" '$ PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python fi
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'Don'"'"'t forget: uv run ${CLAUDE_SKILL_DIR}/scripts/x.py' 'starts uv in the session' present \
     "a uv run in a line shlex cannot read still warns"
+# A reference in a subdirectory of references/ is read the same way.
+nested_dir="$(mktemp -d)"; mkdir -p "$nested_dir/skills/d/scripts" "$nested_dir/skills/d/references/topic"
+printf '%s\n' "$PY_MANIFEST" > "$nested_dir/plugin.json"
+printf '%b\nprint(1)\n' "$good_head" > "$nested_dir/skills/d/scripts/x.py"; chmod 755 "$nested_dir/skills/d/scripts/x.py"
+printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee references/topic/r.md.\n' > "$nested_dir/skills/d/SKILL.md"
+# shellcheck disable=SC2016
+printf '# R\n\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py\n' > "$nested_dir/skills/d/references/topic/r.md"
+if grep -qF 'references/topic/r.md:3' <<<"$(run_validator fallback "$nested_dir")"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a uv run in a references/ subdirectory warns"; ((FAIL++)); fi
+rm -rf "$nested_dir"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" '"${CLAUDE_SKILL_DIR}/scripts/x.py" --help' 'SKILL.md:10: ${CLAUDE_SKILL_DIR}/scripts/x.py --help - starts a shipped script by its path' present \
     "a direct start by path warns"

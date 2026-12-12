@@ -298,9 +298,10 @@ def shipped_path(word):
 
 def first_step(cmd):
     _, words, subs = cmd
-    if words != ["PY=$"] or len(subs.get(0, [])) != 1:
+    k = len(words) - len(skip_keywords(words))
+    if words[k:] != ["PY=$"] or len(subs.get(k, [])) != 1:
         return False
-    unset, rest = strip_env(subs[0][0][1])
+    unset, rest = strip_env(subs[k][0][1])
     if unset != CLEAN or rest[:3] != ["uv", "python", "find"] or "--system" not in rest:
         return False
     for k, w in enumerate(rest):
@@ -324,7 +325,15 @@ def chained(cmds, idx):
     return False
 
 
-KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "time", "{", "exec"}
+# Words in front of a command; RUN is a Dockerfile's.
+KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "time", "{", "exec", "RUN"}
+
+
+def skip_keywords(words):
+    k = 0
+    while k < len(words) and words[k] in KEYWORDS:
+        k += 1
+    return words[k:]
 
 
 def check(cmds, raw, nested=False):
@@ -336,10 +345,7 @@ def check(cmds, raw, nested=False):
         for w in words:
             if not nested and re.search(r"(?<![\w.-])uv\s+run\b|[/\\][\w-]+\.py\b", w) and re.search(r"\s", w):
                 yield from agent_starts(w, True, nested=True)
-        k = 0
-        while k < len(words) and words[k] in KEYWORDS:
-            k += 1
-        unset, rest = strip_env(words[k:])
+        unset, rest = strip_env(skip_keywords(words))
         if rest[:2] == ["uv", "run"]:
             at = next((k for k, w in enumerate(rest) if shipped_path(w)), None)
             if at is None:
@@ -362,23 +368,52 @@ def check(cmds, raw, nested=False):
             yield "AGENTDIRECT", " ".join(rest)
 
 
+def open_quote(text):
+    """Return the index of a quote that the line leaves open, or -1."""
+    i, q, start = 0, None, -1
+    while i < len(text):
+        c = text[i]
+        if q is None:
+            if c == "\\":
+                i += 1
+            elif c in "'\"":
+                q, start = c, i
+        elif c == q:
+            q = None
+        elif q == '"' and c == "\\":
+            i += 1
+        i += 1
+    return start if q else -1
+
+
+UVRUN = re.compile(r"(?<![\w.-])uv\s+run\b\S*(?:\s+\S+)*?\s+\S*[/\\]([\w-]+\.py)\b")
+
+
 def agent_starts(text, raw, nested=False):
     # A placeholder such as <user> or <this session's transcript> is one word
     # to the reader; to shlex it is two redirections, or an open quote.
     text = re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text)
-    try:
-        lx = shlex.shlex(text, posix=True, punctuation_chars=True)
-        lx.whitespace_split = True
-        lx.commenters = ""
-        toks = []
-        for t in lx:
-            toks.extend((split_ops(t) if t and set(t) <= set("();|&") else None) or [t])
-    except ValueError:
-        # Unbalanced quotes: prose, or a command shlex cannot read. A uv run
-        # of a shipped script in it still warns.
-        m = re.search(r"(?<![\w.-])uv\s+run\b\S*(?:\s+\S+)*?\s+\S*[/\\]([\w-]+\.py)\b", text)
-        if m and m.group(1) in shipped:
-            yield "AGENTUV", m.group(0).replace('"', "")
+    toks = None
+    # A quote opened here may close on a later line (a multi-line message):
+    # close it to read this line.
+    for tail in ("", '"', "'"):
+        try:
+            lx = shlex.shlex(text + tail, posix=True, punctuation_chars=True)
+            lx.whitespace_split = True
+            toks = []
+            for t in lx:
+                toks.extend((split_ops(t) if t and set(t) <= set("();|&") else None) or [t])
+            break
+        except ValueError:
+            toks = None
+    # A quote left open before a uv run is prose ("Don't run uv run x.py"):
+    # the closed parse sees the call as quoted text, so look for it directly.
+    q = open_quote(text)
+    m = UVRUN.search(text, q + 1) if q >= 0 or toks is None else None
+    if m and m.group(1) in shipped:
+        yield "AGENTUV", m.group(0).replace('"', "")
+        return
+    if toks is None:
         return
     # A "$ " prompt in front of a fenced command is no part of it.
     yield from check(parse(toks[1:] if toks[:1] == ["$"] else toks)[0], raw, nested)
@@ -559,7 +594,8 @@ validate_skill_md() {
             # A Bash(uv run ...) grant starts the plain form without a prompt, and
             # the plain form can execute a .venv interpreter from the project
             # (skill-repo-skill#518). A warning until the fleet is moved.
-            if [[ -n "$at_tokens" ]] && grep -qE '^Bash\(uv run([[:space:]:)]|$)' <<<"$at_tokens"; then
+            # Bash(uv:*) and Bash(uv *) grant uv run too.
+            if [[ -n "$at_tokens" ]] && grep -qE '^Bash\(uv(:|[[:space:]]*\*|[[:space:]]+run([[:space:]:)]|$))' <<<"$at_tokens"; then
                 warning "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
             fi
         fi
@@ -736,7 +772,10 @@ PYEOF
     # commands/*.md and hooks/hooks.json are checked once at repository level.
     if [[ -n "$skill_dir" ]]; then
         local -a py_docs=("$skill_dir/SKILL.md")
-        for f in "$skill_dir"/references/*.md; do [[ -f "$f" ]] && py_docs+=("$f"); done
+        # Subdirectories of references/ included: a skill can sort its
+        # references by topic, and the agent reads those files the same way.
+        while IFS= read -r -d '' f; do py_docs+=("$f"); done \
+            < <(find "$skill_dir/references" -name '*.md' -type f -print0 2>/dev/null | sort -z)
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
     fi
 
