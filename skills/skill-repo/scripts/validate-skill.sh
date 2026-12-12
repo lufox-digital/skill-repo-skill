@@ -96,7 +96,7 @@ done
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
     python3 - "$@" <<'PYEOF' 2>/dev/null || true
-import os, re, sys
+import os, re, shlex, sys
 from pathlib import Path
 
 repo = Path(sys.argv[1])
@@ -220,13 +220,184 @@ call = re.compile(
     r"(?<![\w.-])(?:python3?|py\s+-3)(?:\s+-(?:[XW]\s+[^\s-]\S*|(?![XW]\s)[\w-]+))*\s+"
     + arg + r"[/\\](?P<name>[\w-]+\.py)\b"
 )
+# Agent-run commands in SKILL.md, references/ and commands/ (skill-repo-skill
+# #518, #522). shlex splits a command line into words with shell quoting and
+# into the operators between commands; parse() nests $( ... ) and ( ... ).
+# A shipped script is accepted only in the two-step form
+#   PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system
+#   --directory DIR ...) && env -u ... uv run --python "$PY" <script>
+# with only && up to each uv run and no other assignment to PY on the way:
+# after ; or || an empty PY reaches uv run, which then takes the .venv. A
+# quoted substitution, PY="$( ... )", nests quotes that shlex does not
+# follow; it warns, and the warning names the accepted form.
+OPS = ("&&", "||", ";;", "|&", ";", "|", "&", "(", ")")
+CLEAN = {"VIRTUAL_ENV", "CONDA_PREFIX"}
+PYREF = {"$PY", "$" + "{PY}"}
+
+
+def split_ops(tok):
+    out = []
+    while tok:
+        op = next((o for o in OPS if tok.startswith(o)), None)
+        if op is None:
+            return None
+        out.append(op)
+        tok = tok[len(op):]
+    return out
+
+
+def parse(toks, i=0):
+    # Commands up to the matching ")": (separator before, words, {word: inner}).
+    cmds, words, subs, sep = [], [], {}, None
+    while i < len(toks):
+        t = toks[i]
+        i += 1
+        if t == "(" and words and words[-1].endswith("$"):
+            subs[len(words) - 1], i = parse(toks, i)
+        elif t == "(":
+            inner, i = parse(toks, i)
+            cmds.extend(inner)
+        elif t == ")":
+            break
+        elif t in OPS:
+            if words:
+                cmds.append((sep, words, subs))
+            words, subs, sep = [], {}, t
+        else:
+            words.append(t)
+    if words:
+        cmds.append((sep, words, subs))
+    return cmds, i
+
+
+def strip_env(words):
+    # Leading NAME=value words, then an "env" with -u NAME and NAME=value.
+    j, unset = 0, set()
+    while j < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[j]) and not words[j].endswith("$"):
+        j += 1
+    if words[j:j + 1] == ["env"]:
+        j += 1
+        while j < len(words):
+            if words[j] == "-u" and j + 1 < len(words):
+                unset.add(words[j + 1])
+                j += 2
+            elif words[j].startswith("-u") and len(words[j]) > 2:
+                unset.add(words[j][2:])
+                j += 1
+            elif re.fullmatch(r"[A-Za-z_]\w*=.*", words[j]):
+                j += 1
+            else:
+                break
+    return unset, words[j:]
+
+
+def shipped_path(word):
+    m = re.search(r"[/\\]([\w-]+\.py)$", word)
+    return bool(m) and m.group(1) in shipped
+
+
+def first_step(cmd):
+    _, words, subs = cmd
+    if words != ["PY=$"] or len(subs.get(0, [])) != 1:
+        return False
+    unset, rest = strip_env(subs[0][0][1])
+    if unset != CLEAN or rest[:3] != ["uv", "python", "find"] or "--system" not in rest:
+        return False
+    for k, w in enumerate(rest):
+        if w.startswith("--directory="):
+            return len(w) > len("--directory=")
+        if w == "--directory":
+            return k + 1 < len(rest) and rest[k + 1] != ""
+    return False
+
+
+def chained(cmds, idx):
+    while idx > 0:
+        if cmds[idx][0] != "&&":
+            return False
+        idx -= 1
+        if first_step(cmds[idx]):
+            return True
+        words = cmds[idx][1]
+        if any(w.startswith("PY=") for w in words) or (words[:1] == ["unset"] and "PY" in words):
+            return False
+    return False
+
+
+KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "time", "{", "exec"}
+
+
+def check(cmds, raw, nested=False):
+    for idx, (_, words, subs) in enumerate(cmds):
+        for inner in subs.values():
+            yield from check(inner, raw, nested)
+        # A quoted argument that holds a command line, as in a hook's JSON
+        # "command" or a "bash -c" string, is checked as one.
+        for w in words:
+            if not nested and re.search(r"(?<![\w.-])uv\s+run\b|[/\\][\w-]+\.py\b", w) and re.search(r"\s", w):
+                yield from agent_starts(w, True, nested=True)
+        k = 0
+        while k < len(words) and words[k] in KEYWORDS:
+            k += 1
+        unset, rest = strip_env(words[k:])
+        if rest[:2] == ["uv", "run"]:
+            at = next((k for k, w in enumerate(rest) if shipped_path(w)), None)
+            if at is None:
+                continue
+            # --python must stand before the script: after it, uv passes it
+            # to the script and picks the interpreter itself.
+            opts = rest[2:at]
+            py = any(o == "--python" and opts[k + 1:k + 2] and opts[k + 1] in PYREF for k, o in enumerate(opts)) or any(
+                o in {"--python=" + p for p in PYREF} for o in opts
+            )
+            # Inside a quoted command line the hook form is fine too: it is
+            # what a hook in settings.json or hooks.json runs.
+            hook = nested and any(o == "--directory" or o.startswith("--directory=") for o in opts)
+            if not (unset == CLEAN and (hook or (py and chained(cmds, idx)))):
+                yield "AGENTUV", " ".join(rest)
+        # Started by its path, a script runs its "uv run --script" shebang in
+        # the session's directory. In an inline code span a path alone is a
+        # mention, so there it counts only with arguments.
+        elif rest and shipped_path(rest[0]) and (raw or len(rest) > 1):
+            yield "AGENTDIRECT", " ".join(rest)
+
+
+def agent_starts(text, raw, nested=False):
+    # A placeholder such as <user> or <this session's transcript> is one word
+    # to the reader; to shlex it is two redirections, or an open quote.
+    text = re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text)
+    try:
+        lx = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lx.whitespace_split = True
+        lx.commenters = ""
+        toks = []
+        for t in lx:
+            toks.extend((split_ops(t) if t and set(t) <= set("();|&") else None) or [t])
+    except ValueError:
+        # Unbalanced quotes: prose, or a command shlex cannot read. A uv run
+        # of a shipped script in it still warns.
+        m = re.search(r"(?<![\w.-])uv\s+run\b\S*(?:\s+\S+)*?\s+\S*[/\\]([\w-]+\.py)\b", text)
+        if m and m.group(1) in shipped:
+            yield "AGENTUV", m.group(0).replace('"', "")
+        return
+    # A "$ " prompt in front of a fenced command is no part of it.
+    yield from check(parse(toks[1:] if toks[:1] == ["$"] else toks)[0], raw, nested)
+
+
 for doc in map(Path, sys.argv[3:]):
     if not doc.is_file():
         continue
     # Join shell continuations (a trailing `\`) into one logical line and
     # report the line it starts on.
     logical, first, buf = [], None, ""
+    fence, fenced = None, set()
     for n, line in enumerate(doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        # Lines inside a fenced block are commands even when they hold a backtick.
+        f = re.match(r"\s*(`{3,}|~{3,})", line)
+        if f and (fence is None or f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence)):
+            fence = None if fence else f.group(1)
+        elif fence:
+            fenced.add(n)
         first = first or n
         if line.endswith("\\"):
             buf += line[:-1] + " "
@@ -252,42 +423,19 @@ for doc in map(Path, sys.argv[3:]):
             shown = m.group(0).replace('\\"', "").replace('"', "")
             # warning() prints with `echo -e`; a Windows path's `\c` would end it.
             print(f"CALL {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
-    # An agent starts a documented `uv run` in the session's directory, where
+    # An agent starts a documented command in the session's directory, where
     # uv executes a .venv interpreter it finds there or above (CWE-427,
-    # skill-repo-skill#518). Accepted only in the two-step form on one logical
-    # line: PY=$(env -u ... uv python find --system --directory DIR ...) &&
-    # env -u ... uv run --python "$PY" <script>. The steps must be joined by
-    # &&: after `;` an empty PY reaches uv run, which then takes the .venv.
-    # hooks.json has its own rule. A direct start through the script's uv
-    # shebang is not detected (skill-repo-skill#522).
+    # skill-repo-skill#518). hooks.json has its own rule.
     if doc.name == "hooks.json":
         continue
-    # The first step, then only `&&`-joined commands up to this uv run: a second
-    # script may reuse PY, but a `;` or `||` would let an empty PY through.
-    def two_step_before(before):
-        first = re.search(
-            r"\bPY=\"?\$\(\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+uv\s+python\s+find"
-            r"\s+--system\s+--directory\s+[^)\s][^)]*\)\"?\s*&&",
-            before,
-        )
-        return bool(first) and bool(re.fullmatch(
-            r"(?:[^;|]*&&)?\s*env\s+-u\s+VIRTUAL_ENV\s+-u\s+CONDA_PREFIX\s+", before[first.end():]
-        ))
-
     for n, line in logical:
-        for m in re.finditer(r"(?<![\w.-])uv\s+run\b", line):
-            seg = re.split(r"[;&|`)]", line[m.end():])[0]
-            if not [s for s in re.findall(r"[/\\]([\w-]+\.py)\b", seg) if s in shipped]:
-                continue
-            before = line[: m.start()]
-            # --python must stand before the script path: after it, uv passes it
-            # to the script as an argument and picks the interpreter itself.
-            script_at = re.search(r"[/\\][\w-]+\.py\b", seg).start()
-            py_opt = re.search(r"(?:^|\s)--python[ =]\"?\$\{?PY\}?\"?(?=\s|$)", seg)
-            if two_step_before(before) and py_opt and py_opt.start() < script_at:
-                continue
-            shown = ("uv run" + seg).strip().replace('\\"', "").replace('"', "")
-            print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
+        # The inline code spans are the commands of a prose line; a line
+        # without backticks (a fenced block, a table row) is one command line.
+        raw = n in fenced or "`" not in line
+        for text in [line] if raw else line.split("`")[1::2]:
+            for kind, _ in agent_starts(text, raw):
+                shown = " ".join(text.split()).replace('\\"', "").replace('"', "")
+                print(f"{kind} {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
 PYEOF
 }
 
@@ -301,6 +449,7 @@ py_floor_report() {
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
             "AGENTUV "*) warning "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTDIRECT "*) warning "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
