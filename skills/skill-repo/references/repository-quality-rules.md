@@ -149,7 +149,7 @@ if ($LASTEXITCODE -ne 0) { throw 'uv found no Python 3.11 or later outside a vir
 uv run --python $py "$skillDir\scripts\x.py"
 ```
 
-`Remove-Item` löscht die beiden Variablen für die ganze PowerShell-Sitzung, nicht nur für einen Befehl wie `env -u`. Die `throw`-Zeile ersetzt das `&&`: Ohne sie erreicht ein leeres `$py` das `uv run`. `'>=3.11'` steht in Anführungszeichen, weil PowerShell `>` sonst als Umleitung liest. Die Prüfung erkennt die Form nur in einem so markierten Block und nur in dieser Reihenfolge; ein `uv run` ohne die drei Zeilen davor meldet sie wie in bash.
+`Remove-Item` löscht die beiden Variablen für die ganze PowerShell-Sitzung, nicht nur für einen Befehl wie `env -u`. Die `throw`-Zeile ersetzt das `&&`: Ohne sie erreicht ein leeres `$py` das `uv run`. `'>=3.11'` steht in Anführungszeichen, weil PowerShell `>` sonst als Umleitung liest. Die Prüfung erkennt die Form nur in einem so markierten Block und nur in dieser Reihenfolge; ein `uv run` ohne die drei Zeilen davor meldet sie wie in bash. Sie liest jede durch `;` getrennte Anweisung für sich. Die Suche muss `--directory` nennen, die `throw`-Zeile muss direkt auf sie folgen, und eine andere Zuweisung an die Variable hebt die Form wieder auf.
 
 Ein mitgeliefertes `.py` startet der Skill-Text nie direkt über seinen Pfad (`"${CLAUDE_SKILL_DIR}/scripts/x.py" --help`): Der Shebang ruft dann `uv run --script` im Verzeichnis der Sitzung auf, mit demselben Fehler. Der Shebang bleibt für Menschen am Terminal.
 

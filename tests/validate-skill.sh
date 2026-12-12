@@ -945,6 +945,20 @@ py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guar
 # shellcheck disable=SC2016
 py_case 755 "$good_head" "$(ps_block powershell '"${CLAUDE_SKILL_DIR}/scripts/x.py" --help')" 'starts a shipped script by its path' present \
     "a direct start in a PowerShell block is still checked"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" '$py = uv python find --system '"'"'>=3.11'"'"'' "$ps_guard" "$ps_run")" 'starts uv in the session' present \
+    "a PowerShell lookup without --directory warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean"'; uv run "$skillDir\scripts\x.py"')" 'starts uv in the session' present \
+    "a PowerShell uv run after Remove-Item on the same line warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guard" '$py = '"''" "$ps_run")" 'starts uv in the session' present \
+    "a PowerShell uv run after the variable is reassigned warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guard" '& "${CLAUDE_SKILL_DIR}/scripts/x.py" --help; '"$ps_run")" 'starts a shipped script by its path' present \
+    "a direct start before a valid PowerShell uv run on one line warns"
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" 'Write-Host found' "$ps_guard" "$ps_run")" 'starts uv in the session' present \
+    "a statement between the PowerShell lookup and the throw warns"
 py_case 755 "$good_head" "$(ps_block pwsh "$ps_clean" "$ps_find" "$ps_run")" 'starts uv in the session' present \
     "the PowerShell form without the throw line warns"
 py_case 755 "$good_head" "$(ps_block powershell "$ps_find" "$ps_guard" "$ps_run")" 'starts uv in the session' present \

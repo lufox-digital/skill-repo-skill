@@ -444,26 +444,66 @@ PS_GUARD = re.compile(r"^\s*if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{\s*throw
 PS_RUN = re.compile(r"(?<![\w.-])uv\s+run\b(?P<opts>[^|;]*?)\s(?P<script>[\"']?[^\s\"']*\.py)[\"']?(?!\S)", re.I)
 
 
-def pwsh_warns(line, st):
-    m = PS_CLEAN.match(line)
-    if m:
-        st["clean"] = {m.group(1).upper(), m.group(2).upper()} == CLEAN
-        return False
-    m = PS_FIND.match(line)
-    if m:
-        st["var"], st["guard"] = (m.group(1).lower() if st["clean"] else None), False
-        return False
-    if PS_GUARD.match(line):
-        st["guard"] = st["var"] is not None
-        return False
-    for m in PS_RUN.finditer(line):
-        word = m.group("script").strip("\"'")
-        if not (shipped_path("/" + re.split(r"[/\\]", word)[-1]) or foreign_path(word)):
+def ps_statements(line):
+    """The statements of a PowerShell line: split at ; outside quotes and braces."""
+    out, buf, q, depth = [], "", None, 0
+    for c in line:
+        if q:
+            q = None if c == q else q
+        elif c in "'\"":
+            q = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(depth - 1, 0)
+        elif c == ";" and depth == 0:
+            out.append(buf)
+            buf = ""
             continue
-        opts = m.group("opts")
-        if not (st["guard"] and re.search(r"--python\s+\$" + re.escape(st["var"]) + r"(?![\w])", opts, re.I)):
-            return True
-    return False
+        buf += c
+    return [s for s in out + [buf] if s.strip()]
+
+
+PS_ASSIGN = re.compile(r"^\s*\$(\w+)\s*=", re.I)
+
+
+def pwsh_check(line, st):
+    """Whether the line starts uv outside the form, and its other statements.
+
+    The statements that are no part of the form go on to the shell checks, so
+    a direct start next to a uv run still warns.
+    """
+    warns, rest = False, []
+    for s in ps_statements(line):
+        # The throw must follow the lookup directly: a statement in between
+        # sets $LASTEXITCODE anew. Without it the variable no longer counts.
+        if st.pop("await_guard", False) and not PS_GUARD.match(s):
+            st["var"] = None
+        m = PS_CLEAN.match(s)
+        if m:
+            st["clean"] = {m.group(1).upper(), m.group(2).upper()} == CLEAN
+            continue
+        m = PS_FIND.match(s)
+        if m and re.search(r"\s--directory\s+\S", s, re.I):
+            st["var"] = m.group(1).lower() if st["clean"] else None
+            st["await_guard"] = st["var"] is not None
+            continue
+        if PS_GUARD.match(s):
+            continue
+        a = PS_ASSIGN.match(s)
+        if a and st["var"] and a.group(1).lower() == st["var"]:
+            st["var"] = None
+        runs = list(PS_RUN.finditer(s))
+        if not runs:
+            rest.append(s)
+            continue
+        for r in runs:
+            word = r.group("script").strip("\"'")
+            if not (shipped_path("/" + re.split(r"[/\\]", word)[-1]) or foreign_path(word)):
+                continue
+            if not (st["var"] and re.search(r"--python\s+\$" + re.escape(st["var"]) + r"(?![\w])", r.group("opts"), re.I)):
+                warns = True
+    return warns, rest
 
 
 def open_quote(text):
@@ -630,13 +670,13 @@ for doc in map(Path, sys.argv[3:]):
         # A PowerShell block has its own form of the two-step start; shlex
         # cannot read PowerShell.
         if n in pwsh_block:
-            if pwsh_warns(line, pwsh_state.setdefault(pwsh_block[n], {"clean": False, "var": None, "guard": False})):
+            warns, rest = pwsh_check(line, pwsh_state.setdefault(pwsh_block[n], {"clean": False, "var": None}))
+            if warns:
                 shown = " ".join(line.split()).replace('"', "")
                 print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))
-            # Only the uv run lines are PowerShell's own; a direct start
-            # (python3 x.py) still meets the checks below.
-            if PS_RUN.search(line):
+            if not rest:
                 continue
+            line = "; ".join(rest)
         # The inline code spans are the commands of a prose line; a line
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
