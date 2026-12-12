@@ -425,7 +425,12 @@ def strip_comment(text):
 def agent_starts(text, raw, nested=False):
     # A placeholder such as <user> or <this session's transcript> is one word
     # to the reader; to shlex it is two redirections, or an open quote.
-    text = strip_comment(re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text))
+    full = re.sub(r"<[A-Za-z][^<>]*>", "PLACEHOLDER", text)
+    text = strip_comment(full)
+    # "x.py #ops:matrix.org" runs x.py: a comment cut that leaves one word
+    # leaves a command, also outside a fenced block.
+    if text != full and len(text.split()) == 1:
+        raw = True
     toks = None
     # A quote opened here may close on a later line (a multi-line message):
     # close it to read this line.

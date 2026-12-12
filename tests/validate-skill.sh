@@ -774,6 +774,11 @@ py_case 755 "$good_head" '"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run 
 py_case 755 "$good_head" '| scripts/x.py | checks the setup |' 'starts a shipped script by its path' absent \
     "a path alone in a table row is a mention"
 # shellcheck disable=SC2016
+py_case 755 "$good_head" 'Run `${CLAUDE_SKILL_DIR}/scripts/x.py #ops:matrix.org hello`.' 'starts a shipped script by its path' present \
+    "a path before an unquoted room alias in inline code is a start"
+py_case 755 "$good_head" '| scripts/x.py | #1 setup check |' 'starts a shipped script by its path' absent \
+    "a table row with a # in another cell is a mention"
+# shellcheck disable=SC2016
 fenced_path=$'```bash\n${CLAUDE_SKILL_DIR}/scripts/x.py\n```'
 py_case 755 "$good_head" "$fenced_path" 'starts a shipped script by its path' present \
     "a path alone in a fenced block is a start"
