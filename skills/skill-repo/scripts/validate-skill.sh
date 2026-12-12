@@ -162,11 +162,14 @@ if not skill and hooks.is_file():
     # VIRTUAL_ENV or CONDA_PREFIX counts even with --directory. Any other
     # spelling of a uv call is reported: the check compares counts instead of
     # parsing uv's options, so an unknown form fails closed.
+    # uv counts also behind a path (`/usr/local/bin/uv`); the canonical form
+    # takes it only as a literal absolute path. The --directory value is the
+    # plugin root or a directory below it: no `..` segment that climbs out.
     SAFE_UV = re.compile(
-        r'\benv -u VIRTUAL_ENV -u CONDA_PREFIX uv (?:run(?: --offline)?|python find)'
-        r' --directory "?\$\{CLAUDE_PLUGIN_ROOT\}(?:/[^\s"\']*)?"?(?=\s|$)'
+        r'\benv -u VIRTUAL_ENV -u CONDA_PREFIX (?:/[^\s"\'$]*/)?uv (?P<sub>run(?: --offline)?|python find)'
+        r' --directory "?\$\{CLAUDE_PLUGIN_ROOT\}(?:/(?!\.\.(?![^\s"\'/]))[^\s"\'/]*)*"?(?=\s|$)'
     )
-    UV_WORD = re.compile(r"(?<![\w./-])uv(?![\w./-])")
+    UV_WORD = re.compile(r"(?<![\w.-])uv(?![\w./-])")
 
     def project_env(cmd):
         if len(UV_WORD.findall(cmd)) != len(SAFE_UV.findall(cmd)):
@@ -175,11 +178,15 @@ if not skill and hooks.is_file():
         # the session's directory. A script with a uv shebang is safe only as
         # the argument that directly follows a canonical `uv run`.
         safe = list(SAFE_UV.finditer(cmd))
-        run_ends = {len(cmd[: m.end()].rstrip(" \"'")) for m in safe if " uv run" in m.group(0)}
-        for ref in re.finditer(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"']+)", cmd):
+        run_ends = {len(cmd[: m.end()].rstrip(" \"'")) for m in safe if m.group("sub").startswith("run")}
+        # Also `"${CLAUDE_PLUGIN_ROOT}"/x.py`, quoted only around the variable.
+        for ref in re.finditer(r"\$\{CLAUDE_PLUGIN_ROOT\}[\"']?/([^\s\"']+)", cmd):
             if any(m.start() <= ref.start() < m.end() for m in safe):
                 continue  # the --directory value of a canonical call
             target = repo / ref.group(1)
+            # A FIFO or device (a symlink to /dev/zero) would never finish the read.
+            if not target.is_file():
+                continue
             try:
                 first = target.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
             except OSError:
