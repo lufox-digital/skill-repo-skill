@@ -1040,6 +1040,8 @@ v_dir="$(mktemp -d)"; mkdir -p "$v_dir/skills/d" "$v_dir/hooks" "$v_dir/scripts"
 printf '#!/usr/bin/env -S uv run --script\nprint(1)\n' > "$v_dir/scripts/v_sheb.py"
 cp "$v_dir/scripts/v_sheb.py" "$v_dir/scripts/v_mix.py"
 cp "$v_dir/scripts/v_sheb.py" "$v_dir/scripts/q_sheb.py"
+cp "$v_dir/scripts/v_sheb.py" "$v_dir/scripts/v_qvar.py"
+cp "$v_dir/scripts/v_sheb.py" "$v_dir/scripts/q_qvar.py"
 printf '%s\n' "$PY_MANIFEST" > "$v_dir/plugin.json"
 printf -- '---\nname: d\ndescription: "Use when exercising the hook uv directory check."\n---\n\n# D\n' > "$v_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
@@ -1060,18 +1062,51 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}/hooks\" \"${CLAUDE_PLUGIN_ROOT}/hooks/q_sub.py\" || true"},' \
     '  {"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/q_shell.sh\""},' \
     '  {"type": "command", "command": "if env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"${CLAUDE_PLUGIN_ROOT}\" --no-python-downloads \">=3.11\" >/dev/null 2>&1; then \"${CLAUDE_PLUGIN_ROOT}/scripts/v_mix.py\"; fi"},' \
-    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_sheb.py\" || true"}' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_sheb.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}/../../project\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_updir.py\" || true"},' \
+    '  {"type": "command", "command": "if /usr/local/bin/uv python find --no-python-downloads \">=3.11\" >/dev/null 2>&1; then env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/v_pathuv.py\"; fi"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX \"${CLAUDE_PROJECT_DIR}\"/bin/uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_projuv.py\" || true"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX /usr/local/bin/uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/q_pathuv.py\" || true"},' \
+    '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/v_qvar.py"},' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}\"/scripts/q_qvar.py || true"}' \
     ']}]}}' > "$v_dir/hooks/hooks.json"
 v_out="$(cd "$v_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$v_dir"
-for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py; do
+for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
         echo "  FAIL [hook-uv-dir] expected an ERROR for $want"; ((FAIL++)); fi
 done
-for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb.py; do
+for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb.py q_pathuv.py q_qvar.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -qF -- "$quiet"; then
         echo "  FAIL [hook-uv-dir] $quiet keeps uv out of the project and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
+
+echo "== Hook check reads only regular files =="
+# A hook target that is a special file must not stall the scan: the read
+# never ends, and the `|| true` wrapper of the scan hides the abort. A FIFO
+# blocks on open without filling memory as /dev/zero would. The VENV error of
+# the hook after it shows that the scan ran to the end.
+s_dir="$(mktemp -d)"; mkdir -p "$s_dir/skills/d" "$s_dir/hooks" "$s_dir/scripts"
+mkfifo "$s_dir/scripts/v_fifo"
+ln -s v_fifo "$s_dir/scripts/v_special.py"
+printf '%s\n' "$PY_MANIFEST" > "$s_dir/plugin.json"
+printf -- '---\nname: d\ndescription: "Use when exercising the hook special-file check."\n---\n\n# D\n' > "$s_dir/skills/d/SKILL.md"
+# shellcheck disable=SC2016
+# A name longer than 255 bytes makes is_file() raise ENAMETOOLONG; the scan
+# must skip that hook and go on.
+long="$(printf 'x%.0s' {1..300})"
+# shellcheck disable=SC2016
+printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
+    '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/v_special.py\""},' \
+    '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/'"$long"'.py\""},' \
+    '  {"type": "command", "command": "uv run \"${CLAUDE_PLUGIN_ROOT}/scripts/s_after.py\""}' \
+    ']}]}}' > "$s_dir/hooks/hooks.json"
+s_out="$(cd "$s_dir" && PYTHONPATH="$SHIM" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
+rm -rf "$s_dir"
+if [[ $s_rc -eq 124 ]]; then
+    echo "  FAIL [hook-special] the validator stalled on a FIFO hook target"; ((FAIL++))
+elif grep -F 'keep uv' <<<"$s_out" | grep -F -- s_after.py | grep -qF 'ERROR:'; then ((PASS++)); else
+    echo "  FAIL [hook-special] the scan stopped at a FIFO or overlong hook target: no ERROR for s_after.py"; ((FAIL++)); fi
 
 echo "== Organisation reusables are called at @main =="
 # reusable_case <name> <want> <workflow line> <label>
