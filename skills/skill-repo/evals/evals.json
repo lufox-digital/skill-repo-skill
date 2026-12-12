@@ -412,7 +412,14 @@
         "value": "(?i)(-s\\b|sign-off|signed-off|DCO)",
         "description": "Keeps the sign-off requirement, which the repo's CI enforces"
       }
-    ]
+    ],
+    "samples": {
+      "passing": "1. Set the version to 2.1.0 in .claude-plugin/plugin.json and in the metadata.version of SKILL.md. 2. Commit with git commit -S --signoff, open the release pull request and merge it. 3. Tag the merged HEAD of main with git tag -s v2.1.0 -m v2.1.0 and push the tag. The release workflow checks that the tag matches the version in plugin.json and stops before it publishes anything when they differ.",
+      "failing": [
+        "Set version 2.1.0 in composer.json, commit it with a sign-off, and push the tag v2.1.0; Packagist picks the release up from there.",
+        "Bump plugin.json to 2.1.0, commit, and push the tag v2.1.0. The release workflow publishes the release."
+      ]
+    }
   },
   {
     "name": "installation_methods",
