@@ -154,9 +154,9 @@ Ein Diagnose-Skript, das fehlende Abhängigkeiten melden soll, deklariert keine,
 - jedes solche Skript mit Block, aber ohne den Shebang oben, denn direkt gestartet nimmt es sonst das `python3` des Hosts,
 - jeden Aufruf eines mitgelieferten Skripts unter `scripts/` oder `hooks/` über `python3`, `python` oder `py -3` in `SKILL.md`, `references/`, den Slash-Commands unter `commands/*.md` und in `hooks/hooks.json`. Aus `commands/retro.md` kam der Absturz. Ein Aufruf über eine mit `\` fortgesetzte Zeile zählt als ein Befehl. Ausgenommen ist nur `uv run --python X python …` im selben Befehl. Ein Skript, das das Repo nicht mitliefert, etwa in Beispielcode, meldet die Prüfung nicht.
 
-Als Warnung, bis die Skills der Flotte umgestellt sind, meldet sie in `SKILL.md`, `references/` mit seinen Unterordnern und `commands/*.md`:
+Als Warnung, bis die Skills der Flotte umgestellt sind, meldet sie in `SKILL.md`, `references/` und `workflows/` mit ihren Unterordnern und `commands/*.md`:
 
-- jedes `uv run` eines mitgelieferten Skripts, das nicht in derselben Zeile der zweistufigen Form folgt. Das gilt auch hinter einem vorangestellten Befehl wie `timeout 60` oder `xargs` und in einem Befehl in Anführungszeichen wie dem `"command"` eines Hook-Beispiels; dort genügt auch die Hook-Form aus `plugin-hooks.md`, deren `--directory` auf `${CLAUDE_PLUGIN_ROOT}` zeigt,
+- jedes `uv run` eines mitgelieferten Skripts, das nicht in derselben Zeile der zweistufigen Form folgt. Mitgeliefert ist jede `.py`-Datei des Repositorys außerhalb von `tests/`, also auch in `core/` oder `workflow/`. Das gilt auch hinter einem vorangestellten Befehl wie `timeout 60` oder `xargs` und in einem Befehl in Anführungszeichen wie dem `"command"` eines Hook-Beispiels; dort genügt auch die Hook-Form aus `plugin-hooks.md`, deren `--directory` auf `${CLAUDE_PLUGIN_ROOT}` zeigt,
 - jeden Start eines mitgelieferten `.py` über seinen Pfad am Anfang eines Befehls. Außerhalb eines Codeblocks mit Zaun (` ``` `), also in Inline-Code, einer Tabellenzeile oder einem eingerückten Codeblock, zählt ein Pfad erst mit Argumenten als Start; allein ist er eine Erwähnung. Hinter `sudo` oder `timeout` erkennt die Prüfung einen direkten Start nicht,
 - eine Regel `Bash(uv run …)`, `Bash(uv:*)` oder `Bash(uv *)` in `allowed-tools`.
 
