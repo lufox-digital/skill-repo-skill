@@ -698,6 +698,16 @@ py_case 755 "$good_head" "$no_env" 'starts uv in the session' present \
 py_case 755 "$good_head" "$other_py" 'starts uv in the session' present \
     "a second step with another --python warns"
 # shellcheck disable=SC2016
+semi='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11"); env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+# shellcheck disable=SC2016
+wrapped='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system \
+  --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV \
+  -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/x.py"'
+py_case 755 "$good_head" "$semi" 'starts uv in the session' present \
+    "steps joined by ; warn: a failed first step leaves PY empty"
+py_case 755 "$good_head" "$wrapped" 'starts uv in the session' absent \
+    "the two-step form wrapped onto indented continuation lines is quiet"
+# shellcheck disable=SC2016
 py_case 755 "$good_head" 'uv run --python 3.12 python ${CLAUDE_SKILL_DIR}/scripts/x.py' 'starts uv in the session' present \
     "uv run --python X python warns as an agent call"
 py_case 755 "$good_head" 'uv run ./scripts/guard.py' 'starts uv in the session' absent \
