@@ -852,7 +852,7 @@ printf '%b\nprint(1)\n' "$good_head" > "$other_dir/skills/d/core/search.py"; chm
 printf 'print(1)\n' > "$other_dir/tests/fixture.py"
 printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee workflows/w.md.\n' > "$other_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
-printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run ${CLAUDE_SKILL_DIR}/tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
+printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
 other_out="$(run_validator fallback "$other_dir")"
 if grep -F 'WARNING' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
@@ -912,6 +912,45 @@ py_case 755 "$good_head" 'uv run --python 3.12 python ${CLAUDE_SKILL_DIR}/script
     "uv run --python X python warns as an agent call"
 py_case 755 "$good_head" 'uv run ./scripts/guard.py' 'starts uv in the session' absent \
     "a uv run of a script the repository does not ship is quiet"
+# Another skill's script through a variable, a placeholder or a path out of
+# the skill (skill-repo-skill#525); copied from netresearch-jira-skill.
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run $SCRIPTS/core/jira-search.py query "key = X-1"' 'starts uv in the session' present \
+    "a uv run of another skill's script through a variable warns"
+py_case 755 "$good_head" 'uv run <JIRA>/workflow/jira-transition.py list X-1' 'starts uv in the session' present \
+    "a uv run of another skill's script through a placeholder warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run ${CLAUDE_SKILL_DIR}/../matrix-communication/scripts/matrix-send.py "#room" hi' 'starts uv in the session' present \
+    "a uv run of a script outside the skill directory warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" $SCRIPTS/core/jira-search.py query' 'starts uv in the session' absent \
+    "the two-step form of another skill's script is quiet"
+# The PowerShell form (skill-repo-skill#526), shaped like retro-skill's workflow.md.
+ps_clean='Remove-Item Env:VIRTUAL_ENV, Env:CONDA_PREFIX -ErrorAction Ignore'
+# shellcheck disable=SC2016
+ps_find='$py = uv python find --system --directory $skillDir '"'"'>=3.11'"'"''
+# shellcheck disable=SC2016
+ps_guard='if ($LASTEXITCODE -ne 0) { throw '"'"'uv found no Python 3.11 or later'"'"' }'
+# shellcheck disable=SC2016
+ps_run='uv run --python $py "$skillDir\scripts\x.py" --help'
+ps_block() { printf '```%s\n' "$1"; shift; printf '%s\n' "$@"; printf '```'; }
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run ${CLAUDE_PLUGIN_ROOT}/scripts/example.py' 'starts uv in the session' absent \
+    "a uv run of an example script in the plugin's own directory is quiet"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" 'uv run ${CLAUDE_PLUGIN_ROOT}/../other/scripts/y.py' 'starts uv in the session' present \
+    "a uv run of a script above the plugin root warns"
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guard" "$ps_run")" 'starts uv in the session' absent \
+    "the PowerShell form is quiet"
+py_case 755 "$good_head" "$(ps_block pwsh "$ps_clean" "$ps_find" "$ps_run")" 'starts uv in the session' present \
+    "the PowerShell form without the throw line warns"
+py_case 755 "$good_head" "$(ps_block powershell "$ps_find" "$ps_guard" "$ps_run")" 'starts uv in the session' present \
+    "the PowerShell form without Remove-Item warns"
+py_case 755 "$good_head" "$(ps_block powershell "$ps_find" "$ps_clean" "$ps_guard" "$ps_run")" 'starts uv in the session' present \
+    "the PowerShell form with Remove-Item after the find warns"
+# shellcheck disable=SC2016
+py_case 755 "$good_head" "$(ps_block powershell "$ps_clean" "$ps_find" "$ps_guard" 'uv run --python $other "$skillDir\scripts\x.py"')" 'starts uv in the session' present \
+    "a PowerShell uv run naming another variable warns"
 # shellcheck disable=SC2016  # the backticks are Markdown, not command substitution
 py_case 755 "$good_head" 'Rerun it with `uv run x.py`.' 'starts uv in the session' absent \
     "a bare script name without a directory is quiet for uv run too"
