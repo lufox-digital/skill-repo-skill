@@ -280,10 +280,11 @@ for doc in map(Path, sys.argv[3:]):
             if not [s for s in re.findall(r"[/\\]([\w-]+\.py)\b", seg) if s in shipped]:
                 continue
             before = line[: m.start()]
-            if (
-                two_step_before(before)
-                and re.search(r"(?:^|\s)--python[ =]\"?\$\{?PY\}?\"?(?=\s|$)", seg)
-            ):
+            # --python must stand before the script path: after it, uv passes it
+            # to the script as an argument and picks the interpreter itself.
+            script_at = re.search(r"[/\\][\w-]+\.py\b", seg).start()
+            py_opt = re.search(r"(?:^|\s)--python[ =]\"?\$\{?PY\}?\"?(?=\s|$)", seg)
+            if two_step_before(before) and py_opt and py_opt.start() < script_at:
                 continue
             shown = ("uv run" + seg).strip().replace('\\"', "").replace('"', "")
             print(f"AGENTUV {doc.relative_to(repo)}:{n}: " + shown.replace("\\", "\\\\"))

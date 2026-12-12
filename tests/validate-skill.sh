@@ -725,6 +725,10 @@ py_case 755 "$good_head" "$reuse" 'starts uv in the session' absent \
 py_case 755 "$good_head" "$reuse_semi" 'starts uv in the session' present \
     "a second script reusing PY after ; warns"
 # shellcheck disable=SC2016
+py_late='PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run "${CLAUDE_SKILL_DIR}/scripts/x.py" --python "$PY"'
+py_case 755 "$good_head" "$py_late" 'starts uv in the session' present \
+    "--python after the script path warns: uv passes it to the script"
+# shellcheck disable=SC2016
 py_case 755 "$good_head" 'uv run --python 3.12 python ${CLAUDE_SKILL_DIR}/scripts/x.py' 'starts uv in the session' present \
     "uv run --python X python warns as an agent call"
 py_case 755 "$good_head" 'uv run ./scripts/guard.py' 'starts uv in the session' absent \
