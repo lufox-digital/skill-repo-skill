@@ -1,0 +1,11 @@
+# shellcheck shell=bash
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: Lufox Digital GmbH
+#
+# Install the hooks of .pre-commit-config.yaml when direnv loads this file.
+if ! command -v pre-commit >/dev/null 2>&1; then
+  echo "pre-commit is not installed: the hooks of .pre-commit-config.yaml do not run locally." >&2
+elif ! pre_commit_out=$(pre-commit install 2>&1); then
+  printf 'pre-commit install failed, so the hooks do not run locally:\n%s\n' "$pre_commit_out" >&2
+fi
+unset pre_commit_out

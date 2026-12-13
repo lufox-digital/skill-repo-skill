@@ -196,9 +196,6 @@ skill-repo-skill/
 │                                  # validate-agents, dependency-audit,
 │                                  # npm-pack-smoke, ci-python
 │                                  # (auto-merge delegates to netresearch/.github)
-├── Build/
-│   ├── Scripts/check-plugin-version.sh
-│   └── hooks/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── SECURITY-ASSURANCE.md
