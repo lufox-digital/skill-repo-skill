@@ -366,6 +366,7 @@ For `new-skill` destination, use the templates in `skills/skill-repo/templates/`
 - `validate.yml.template` (CI caller for the reusable skill-validation workflow — without it the SKILL.md body line limit, plugin.json schema, and markdown/yaml/action lints run only in local pre-commit, never in CI)
 - `pr-quality.yml.template` (PR validation)
 - `auto-merge-deps.yml.template` (Dependabot/Renovate auto-merge)
+- `pre-commit-config.yaml.template` (copied to `.pre-commit-config.yaml`; the local linters that `.envrc` installs)
 - `envrc.template` (copied to `.envrc`; installs the hooks of `.pre-commit-config.yaml` for direnv users)
 - `changelog.d-README.md.template` (copied to `changelog.d/README.md` when the repo takes changelog fragments; see release-discipline.md)
 
@@ -378,6 +379,7 @@ Required files in the new repo:
 - `README.md` (from template)
 - `AGENTS.md` (agent-harness convention)
 - `.gitignore`
+- `.pre-commit-config.yaml` and `.envrc` (from templates)
 - One initial `skills/<name>/references/*.md` covering the friction pattern
 - One initial entry in `skills/<name>/evals/evals.json` covering the friction (TDD)
 - Optionally `skills/<name>/checkpoints.yaml` (start with structural checkpoints)
