@@ -30,6 +30,12 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
 
+  # Secret scan of the staged diff, the scanner CI runs in security.yml.
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v2.0.3
+    hooks:
+      - id: betterleaks
+
   - repo: https://github.com/lufox-digital/skill-repo-skill
     rev: v4.5.3
     hooks:
