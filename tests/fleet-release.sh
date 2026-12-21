@@ -1485,7 +1485,7 @@ esac
 STUB
 chmod +x "$DISC_BIN/gh"
 DISC="$WORK/disc"
-for r in skill-a cp-skill forked old coding-ai-mirror coding-ai-nohome excluded; do
+for r in skill-a cp-skill forked old coding-ai-mirror coding-ai-nohome coding-ai-lufox excluded; do
     mkdir -p "$DISC/$r/.claude-plugin"
     : > "$DISC/$r/.claude-plugin/plugin.json"
 done
@@ -1504,6 +1504,9 @@ jq -n '[
      homepage: "https://git.netresearch.de/coding-ai/mirror"},
     {name: "coding-ai-nohome", fork: false, archived: false, default_branch: "main",
      homepage: null, description: "Private distribution mirror of git.netresearch.de/coding-ai/nohome"},
+    {name: "coding-ai-lufox", fork: false, archived: false, default_branch: "main",
+     homepage: "https://git.lufox.de/coding-ai/lufox-gitlab-skill",
+     description: "Read-only distribution mirror of https://git.lufox.de/coding-ai/lufox-gitlab-skill; managed from GitLab."},
     {name: "excluded", fork: false, archived: false, default_branch: "main"}]' > "$DISC/listing.json"
 printf '# reasons\nexcluded  # versioned by commit\n' > "$WORK/exclude.txt"
 discover() { # [EXCLUDEFILE [FAILREPO]] — "rc=<n> <repos joined by space>"; stderr to $WORK/disc.err
@@ -1512,13 +1515,22 @@ discover() { # [EXCLUDEFILE [FAILREPO]] — "rc=<n> <repos joined by space>"; st
     [[ -z "$failrepo" ]] || : > "$DISC/fail-$failrepo"
     # FR_MIRROR_RE is pinned: an operator's own export must not change the fixture.
     # shellcheck disable=SC2016  # $1 and $2 expand in the child bash, not here
-    out=$(PATH="$DISC_BIN:$PATH" GH_STUB_DIR="$DISC" FR_MIRROR_RE='git\.netresearch\.de/' \
+    out=$(PATH="$DISC_BIN:$PATH" GH_STUB_DIR="$DISC" FR_MIRROR_RE='git\.(netresearch|lufox)\.de/' \
         timeout -k 5 20 bash -c 'source "$1" && host_discover_repos "$2"' \
         _ "$SCRIPTS/fleet-release-github.sh" "$exclude" 2> "$WORK/disc.err" < /dev/null) || rc=$?
     echo "rc=$rc $(paste -sd ' ' - <<< "$out")"
 }
 check "discovery: .claude-plugin/plugin.json, minus forks, archived, mirrors, directories and exclusions" \
     "rc=0 cp-skill skill-a" "$(discover)"
+# The default itself, with no FR_MIRROR_RE in the environment: the coding-ai
+# mirrors name git.lufox.de, the GitLab host's name since 2026-12-04, and a
+# default without it lists them as repos without a release job.
+# shellcheck disable=SC2016  # $1 and $2 expand in the child bash, not here
+check "discovery: the default FR_MIRROR_RE leaves out git.lufox.de and git.netresearch.de mirrors" \
+    "cp-skill skill-a" \
+    "$(env -u FR_MIRROR_RE PATH="$DISC_BIN:$PATH" GH_STUB_DIR="$DISC" \
+        timeout -k 5 20 bash -c 'source "$1" && host_discover_repos "$2"' \
+        _ "$SCRIPTS/fleet-release-github.sh" "$WORK/exclude.txt" 2> /dev/null < /dev/null | paste -sd ' ' -)"
 check "discovery: a root-only plugin.json is named on stderr, not surveyed" yes \
     "$(grep -q 'root-only has plugin.json but no .claude-plugin/plugin.json' "$WORK/disc.err" && echo yes || echo no)"
 check "discovery: a failed read fails discovery and prints no repo" "rc=1 " \
@@ -1533,7 +1545,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
     check "discovery: an unreadable exclusion file fails discovery" "rc=1 " "$(discover "$WORK/exclude-locked.txt")"
 fi
 check "repos: no inline repos and no file means discovery" "cp-skill skill-a" \
-    "$(PATH="$DISC_BIN:$PATH" GH_STUB_DIR="$DISC" FR_MIRROR_RE='git\.netresearch\.de/' \
+    "$(PATH="$DISC_BIN:$PATH" GH_STUB_DIR="$DISC" FR_MIRROR_RE='git\.(netresearch|lufox)\.de/' \
         bash -c 'source "$1" && fr_repos_from "" "" "$2"' \
         _ "$SCRIPTS/fleet-release-github.sh" "$WORK/exclude.txt" 2> /dev/null | paste -sd ' ' -)"
 printf 'repo-one repo-two  # two on a line\nrepo-three\n' > "$WORK/repos-spaced.txt"

@@ -607,7 +607,8 @@ host_release_verify() { # REPO TAG — a pushed tag is not a release; assert the
 # hand-kept list drifted from the org four times between 2026-08 and 2026-11
 # and hid the repos it missed from every sweep. Left out as well:
 #   - GitHub copies of repos released elsewhere: a homepage or description
-#     matching FR_MIRROR_RE (default: a git.netresearch.de URL; the coding-ai
+#     matching FR_MIRROR_RE (default: a git.lufox.de or git.netresearch.de
+#     URL, the GitLab host's names after and before 2026-12-04; the coding-ai
 #     skills are mirrored here as private coding-ai-* repos and released by
 #     the GitLab driver). Both fields, because the mirrors are not uniform:
 #     3 of 52 had no homepage on 2026-11-18, but every one names the source
@@ -616,7 +617,7 @@ host_release_verify() { # REPO TAG — a pushed tag is not a release; assert the
 #     reason in a comment (a repo versioned by commit, for instance);
 #   - archived repos. One whose deprecation notice is still unreleased is
 #     surveyed by name (--repos) and unarchived only on its own approval.
-FR_MIRROR_RE="${FR_MIRROR_RE:-git\.netresearch\.de/}"
+FR_MIRROR_RE="${FR_MIRROR_RE:-git\.(netresearch|lufox)\.de/}"
 
 gh_file_state() { # REPO REF PATH — 0 PATH is a file on REF, 4 it is not
     # (404, or a directory of that name), 1 the read failed (never a guess)
