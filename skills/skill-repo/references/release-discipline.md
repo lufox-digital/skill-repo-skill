@@ -104,6 +104,27 @@ the operator's decision (`Assisted-by:`, `Agent-Session:`, … ). It applies to
 both commit attempts, including the retry after a reformatting hook — the one
 place a second `git commit` could otherwise drop them. Unset, nothing changes.
 
+**Where a merge needs a review first, set `FR_AUTO_MERGE=0`** for `bump`.
+By default (unset) `bump` arms auto-merge on every PR it opens, so a PR
+whose required checks turn green merges before anyone has reviewed it. With
+`FR_AUTO_MERGE=0`, `bump` opens the PR and does nothing more. Any other
+value, the empty one included, stops `bump` before the first repo.
+`finish` then merges the PR through its merge gate, which reads no reviews:
+it merges on `CLEAN`, or on `UNSTABLE` once no check is still running, so a
+red check the branch rules do not require does not stop it. Review first,
+then run `finish`:
+
+- A review the branch rules require keeps the PR `BLOCKED`. `finish` waits
+  up to `FR_MERGE_TIMEOUT` per repo, one repo after another, then fails the
+  repo; run `finish` again after the review.
+- A review gate of your own in front of `finish` (a hook, a wrapper) decides
+  by its own rules whether `finish` runs at all.
+- With neither, `finish` merges without a review.
+
+The switch acts only when `bump` opens a PR. A PR that an earlier `bump`
+already armed stays armed when `bump` runs again with `FR_AUTO_MERGE=0`;
+disarm it with `gh pr merge --disable-auto <number> --repo <org>/<repo>`.
+
 **Budget the API before a sweep: the survey costs ~10 calls per repo, and
 each GitHub quota pool (REST 5,000/h, GraphQL 5,000 points/h — separate
 pools) is shared across every tool, watcher and agent in the session.** A
@@ -549,7 +570,7 @@ Surveying dozens of local skill-repo checkouts for "commits since last tag" hits
 - **A renamed repo answers on both names — the API redirect turns one repo into two survey rows.** `gh api repos/$O/<old-name>` follows the rename redirect and returns the new repo's data wholesale, so a fleet list that still carries the old name surveys the same repo twice, and the sweep would open two bump PRs against one repo. Dedupe survey rows by the response's `.full_name`, never by the name you queried (2026-08-13: `agents-skill` surveyed as a live repo with the exact ahead-count and version of `agent-rules-skill` — it is a redirect to it).
 - **The fleet is read from the repos, not from a list.** A survey without `--repos`/`--repos-file` asks the host for every non-fork, non-archived repo of the org and keeps those whose default branch carries `.claude-plugin/plugin.json`, the file classification, plan and parity read the version from; a repo with only a root `plugin.json` is named on stderr and left out. `fleet-release-github.sh repos` prints the set. A hand-kept list (`fleet-repos-github.txt`, and its GitLab twin) drifted from the org four times between 2026-08 and 2026-11 — `formal-model-checking-skill` was missing until #449, twelve coding-ai repos until 2026-11-18 — and a repo it left out was never surveyed. Also left out: GitHub copies of repos released on another forge (homepage or description matching `FR_MIRROR_RE`, by default a `git.netresearch.de/` URL; the private `coding-ai-*` mirrors), the repos named in `fleet-exclude-github.txt`, each with its reason, and archived repos: one whose deprecation notice is still unreleased is surveyed by name with `--repos`, and unarchiving it is its own approved step. A full survey replaces the previous `survey.jsonl`, so a repo excluded since cannot reach the plan. A read that fails during discovery stops the survey; a shorter fleet must never look complete.
 - **CI-only deltas are not releases.** If every unreleased commit touches only `.github/**`, `.gitlab-ci.yml`, or `renovate.json`, the release archives would be byte-identical to the last tag — skip the repo and say so in the manifest.
-- **A bump PR with an unresolved bot review thread never auto-merges, and `finish` waits it out.** The `bump` phase arms auto-merge, so the natural reading of an open PR is "CI still running". A `copilot_code_review` (or CodeRabbit) thread on the rolled CHANGELOG blocks the merge with every check green and nothing red anywhere: `mergeStateStatus` says `BLOCKED`, the checks summary says all pass, and the merge gate in `finish` then polls until its timeout. **Query `--state all` when you sweep:** the same auto-merge arming means a PR can already be `MERGED` by the time you look, and an open-only list then returns nothing for that repo — which reads exactly like a bump that never opened a PR (2026-09-12: `agent-harness-skill` had merged and released while the sweep reported it as having no PR). Sweep the PRs the `bump` phase opened *before* running `finish`, and resolve what it finds:
+- **A bump PR with an unresolved bot review thread never auto-merges, and `finish` waits it out.** The `bump` phase arms auto-merge (unless `FR_AUTO_MERGE=0`), so the natural reading of an open PR is "CI still running". A `copilot_code_review` (or CodeRabbit) thread on the rolled CHANGELOG blocks the merge with every check green and nothing red anywhere: `mergeStateStatus` says `BLOCKED`, the checks summary says all pass, and the merge gate in `finish` then polls until its timeout. **Query `--state all` when you sweep:** the same auto-merge arming means a PR can already be `MERGED` by the time you look, and an open-only list then returns nothing for that repo — which reads exactly like a bump that never opened a PR (2026-09-12: `agent-harness-skill` had merged and released while the sweep reported it as having no PR). Sweep the PRs the `bump` phase opened *before* running `finish`, and resolve what it finds:
 
   ```bash
   gh api graphql --paginate -f o="$O" -f r="$R" -F n="$N" -f query='

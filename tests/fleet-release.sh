@@ -483,6 +483,44 @@ check "plan: STABILIZE to a prerelease refused (not a stable release)" no \
 check "stabilize entry states the major-version promise" yes \
     "$(grep -q 'only in a new major version' <<< "$FR_STABILIZE_ENTRY" && echo yes || echo no)"
 
+# --- FR_AUTO_MERGE: bump may leave the merge to finish -----------------------
+# A fleet whose merges need a review first (an own-review gate) cannot let the
+# bump arm auto-merge: a green PR then merges before the review exists.
+am_out=$(
+    # shellcheck disable=SC2329  # called by fr_create_and_record
+    host_create_pr() { echo "7 https://example.invalid/pr/7"; }
+    # shellcheck disable=SC2329  # called by fr_create_and_record
+    host_arm_automerge() { echo "ARM-CALLED"; }
+    FR_AUTO_MERGE=0 fr_create_and_record repo-am release/v1.0.1 1.0.1 body main
+)
+check "FR_AUTO_MERGE=0: the PR is opened and recorded" yes \
+    "$(grep -q '^PR: https://example.invalid/pr/7$' <<< "$am_out" && echo yes || echo no)"
+check "FR_AUTO_MERGE=0: auto-merge is not armed" no \
+    "$(grep -q ARM-CALLED <<< "$am_out" && echo yes || echo no)"
+check "FR_AUTO_MERGE=0: the log says the merge waits for finish" yes \
+    "$(grep -q 'auto-merge not armed (FR_AUTO_MERGE=0)' <<< "$am_out" && echo yes || echo no)"
+am_out=$(
+    # shellcheck disable=SC2329  # called by fr_create_and_record
+    host_create_pr() { echo "8 https://example.invalid/pr/8"; }
+    # shellcheck disable=SC2329  # called by fr_create_and_record
+    host_arm_automerge() { echo "ARM-CALLED"; }
+    unset FR_AUTO_MERGE
+    fr_create_and_record repo-am2 release/v1.0.1 1.0.1 body main
+)
+check "FR_AUTO_MERGE unset: auto-merge is armed (control)" yes \
+    "$(grep -q ARM-CALLED <<< "$am_out" && echo yes || echo no)"
+# Any other value stops the bump before the first repo: "no" or "false" must
+# not arm by accident, and a typo must not pass for a choice.
+# `trap - EXIT`: fr_die exits the subshell, and the inherited trap would
+# otherwise remove $WORK in the middle of this run.
+am_out=$( (trap - EXIT; FR_AUTO_MERGE=no fr_bump "$WORK/no-such-plan.jsonl") 2>&1 ) && am_rc=0 || am_rc=$?
+check "FR_AUTO_MERGE=no: bump stops before any work" "1 yes" \
+    "$am_rc $(grep -qF 'FR_AUTO_MERGE must be 0 or 1' <<< "$am_out" && echo yes || echo no)"
+# Empty is no choice either: an `export FR_AUTO_MERGE=` must not arm.
+am_out=$( (trap - EXIT; FR_AUTO_MERGE='' fr_bump "$WORK/no-such-plan.jsonl") 2>&1 ) && am_rc=0 || am_rc=$?
+check "FR_AUTO_MERGE empty: bump stops before any work" "1 yes" \
+    "$am_rc $(grep -qF 'FR_AUTO_MERGE must be 0 or 1' <<< "$am_out" && echo yes || echo no)"
+
 # --- opened.jsonl: the author-gate record ------------------------------------
 fr_record_opened repo-x 42 https://example.invalid/pr/42 release/v1.0.0
 check "opened.jsonl lookup finds the sweep's own PR" 42 "$(fr_opened_lookup repo-x)"

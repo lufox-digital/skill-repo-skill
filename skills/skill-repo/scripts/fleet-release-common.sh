@@ -17,7 +17,8 @@
 #   host_find_release_pr REPO BRANCH
 #                                  print '<id> <url> <state> <author>' of the
 #                                  newest PR/MR for BRANCH, or nothing
-#   host_arm_automerge REPO ID     arm auto-merge (or no-op); never fails the repo
+#   host_arm_automerge REPO ID     arm auto-merge (or no-op); never fails the repo;
+#                                  not called when FR_AUTO_MERGE=0
 #   host_merge_gate REPO ID        wait until merged; 0 merged, 1 failed/timeout.
 #                                  "Failed" means the PR/MR can no longer merge
 #                                  as it stands: closed, conflicting, or a red
@@ -79,6 +80,11 @@
 FR_BASE_DIR="${FR_BASE_DIR:-$HOME/projects}"
 FR_POLL_SECONDS="${FR_POLL_SECONDS:-20}"
 FR_MERGE_TIMEOUT="${FR_MERGE_TIMEOUT:-1800}"
+# 1: bump arms auto-merge on each PR/MR it opens. 0: bump only opens it, and
+# finish merges it through its merge gate, so nothing merges before finish
+# runs (a fleet whose merges need a review first). Unset means 1; any other
+# value, the empty one included, stops bump.
+FR_AUTO_MERGE="${FR_AUTO_MERGE-1}"
 FR_RELEASE_TIMEOUT="${FR_RELEASE_TIMEOUT:-600}"
 # Total wait, counted from the start of the check like FR_RELEASE_TIMEOUT
 # (a re-run of finish starts a new one), while the host's Release workflow
@@ -1153,12 +1159,18 @@ fr_create_and_record() { # REPO BRANCH VERSION BODY TARGET
     read -r prid prurl <<< "$out"
     fr_record_opened "$repo" "$prid" "$prurl" "$branch"
     echo "PR: $prurl"
+    if [[ "${FR_AUTO_MERGE-1}" == 0 ]]; then
+        echo "auto-merge not armed (FR_AUTO_MERGE=0): finish merges it through its gate"
+        return 0
+    fi
     # Arm failure is not repo failure — finish merges plainly when green.
     host_arm_automerge "$repo" "$prid" < /dev/null || true
 }
 
 fr_bump() { # PLAN
     local plan="$1" logdir="$FR_WORKDIR/logs/bump" row repo n=0 rc=0
+    [[ "${FR_AUTO_MERGE-1}" == 0 || "${FR_AUTO_MERGE-1}" == 1 ]] \
+        || fr_die "FR_AUTO_MERGE must be 0 or 1, got '${FR_AUTO_MERGE-}'"
     fr_plan_validate "$plan"
     # Logs are per-RUN evidence: stale ones from a previous run would fail the
     # count invariant and resurrect old FAIL lines into this run's summary, so
