@@ -22,7 +22,7 @@
 #
 # Flow: survey (read-only API) -> manifest (offline classification; STOPS for
 # human approval) -> bump (worktree, bump-version.sh, changelog roll, PR,
-# auto-merge arm) -> finish (merge gate, parity from origin/<default>, signed
+# auto-merge arm unless FR_AUTO_MERGE=0) -> finish (merge gate, parity from origin/<default>, signed
 # tag on the remote tip, Release verification, cleanup). Re-running any phase
 # is resumable: remote reality, not local state, decides what is left to do.
 #
@@ -40,6 +40,10 @@
 #                         export FR_COMMIT_TRAILERS='Assisted-by: <agent>:<model>
 #                         Agent-Session: <url>'
 #                       Unset, bump commits keep `--signoff` alone.
+#   FR_AUTO_MERGE       1 (default when unset): bump arms auto-merge on every
+#                       PR it opens. 0: bump only opens the PR, and finish
+#                       merges it through its merge gate. Set 0 where a merge
+#                       needs a review first. Any other value stops bump.
 
 set -euo pipefail
 
