@@ -753,8 +753,8 @@ py_floor_report() {
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
-            "AGENTUV "*) warning "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
-            "AGENTDIRECT "*) warning "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTDIRECT "*) error "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
@@ -863,10 +863,10 @@ validate_skill_md() {
             fi
             # A Bash(uv run ...) grant starts the plain form without a prompt, and
             # the plain form can execute a .venv interpreter from the project
-            # (skill-repo-skill#518). A warning until the fleet is moved.
+            # (skill-repo-skill#518).
             # Bash(uv:*) and Bash(uv *) grant uv run too.
             if [[ -n "$at_tokens" ]] && grep -qE '^Bash\(uv(:|[[:space:]]*\*|[[:space:]]+run([[:space:]:)]|$))' <<<"$at_tokens"; then
-                warning "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
+                error "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
             fi
         fi
 

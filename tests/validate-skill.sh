@@ -258,23 +258,23 @@ at_case 'allowed-tools: Bash(uv:*) Read'                                      ye
 at_case 'allowed-tools: Bash(git:*,make:*,bash:*) Read'                       yes warn  'comma syntax hides bash'
 at_case 'allowed-tools: Bash Read Write'                                      yes warn  'bare Bash'
 # A Bash(uv run ...) grant starts the plain form without a prompt (skill-repo-skill#518).
-atuv_case() { # atuv_case <allowed-tools line> <expect:warn|quiet> <label>
+atuv_case() { # atuv_case <allowed-tools line> <expect:error|quiet> <label>
     local line="$1" expect="$2" label="$3" dir out hit
     dir="$(mktemp -d)"; mkdir -p "$dir/skills/d/scripts"
     printf '#!/usr/bin/env bash\necho hi\n' > "$dir/skills/d/scripts/x.sh"
     printf '{"name":"d","version":"1.0.0"}\n' > "$dir/plugin.json"
     printf -- '---\nname: d\ndescription: "Use when exercising the allowed-tools check."\n%s\n---\n\n# D\n' "$line" > "$dir/skills/d/SKILL.md"
     out="$(run_validator fallback "$dir")"
-    hit="$(grep -cF "allowed-tools grants 'uv run'" <<<"$out" || true)"
+    hit="$(grep -cE "ERROR:.*allowed-tools grants 'uv run'" <<<"$out" || true)"
     rm -rf "$dir"
-    if [[ "$expect" == warn && "$hit" -ge 1 ]] || [[ "$expect" == quiet && "$hit" -eq 0 ]]; then ((PASS++)); else
+    if [[ "$expect" == error && "$hit" -ge 1 ]] || [[ "$expect" == quiet && "$hit" -eq 0 ]]; then ((PASS++)); else
         echo "  FAIL [allowed-tools] $label: expected $expect, got $hit hit(s)"; ((FAIL++)); fi
 }
 # shellcheck disable=SC2016
-atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' warn 'uv run grant'
-atuv_case 'allowed-tools: Bash(uv run:*) Read' warn 'uv run prefix grant'
-atuv_case 'allowed-tools: Bash(uv:*) Read' warn 'uv prefix grant'
-atuv_case 'allowed-tools: Bash(uv *) Read' warn 'uv wildcard grant'
+atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' error 'uv run grant'
+atuv_case 'allowed-tools: Bash(uv run:*) Read' error 'uv run prefix grant'
+atuv_case 'allowed-tools: Bash(uv:*) Read' error 'uv prefix grant'
+atuv_case 'allowed-tools: Bash(uv *) Read' error 'uv wildcard grant'
 atuv_case 'allowed-tools: Bash(uvx:*) Read' quiet 'uvx grant'
 # shellcheck disable=SC2016
 atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Read' quiet 'scripts grant without uv run'
@@ -836,13 +836,13 @@ printf '%b\nprint(1)\n' "$good_head" > "$nested_dir/skills/d/scripts/x.py"; chmo
 printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee references/topic/r.md.\n' > "$nested_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
 printf '# R\n\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py\n' > "$nested_dir/skills/d/references/topic/r.md"
-# The location and the uv diagnostic must sit on one WARNING line.
-if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+# The location and the uv diagnostic must sit on one ERROR line.
+if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a references/ subdirectory warns"; ((FAIL++)); fi
 # A reference that is a symlink to a regular file is read too.
 mv "$nested_dir/skills/d/references/topic/r.md" "$nested_dir/extra.md"
 ln -s ../../../../extra.md "$nested_dir/skills/d/references/topic/r.md"
-if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a symlinked reference warns"; ((FAIL++)); fi
 rm -rf "$nested_dir"
 # A script outside scripts/ (core/) and a runbook in workflows/ count too.
@@ -854,10 +854,17 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 # shellcheck disable=SC2016
 printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
 other_out="$(run_validator fallback "$other_dir")"
-if grep -F 'WARNING' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -F 'ERROR:' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
 if ! grep -qF 'workflows/w.md:4' <<<"$other_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a .py under tests/ is not a shipped script"; ((FAIL++)); fi
+# A direct start is an error as well.
+# shellcheck disable=SC2016
+printf '# W\n\n"${CLAUDE_SKILL_DIR}/core/search.py" query\n' > "$other_dir/skills/d/workflows/w.md"
+other_out="$(run_validator fallback "$other_dir")"
+other_out="$(grep -F 'ERROR:' <<<"$other_out")"
+if grep -qF 'starts a shipped script by its path' <<<"$other_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a direct start is an error"; ((FAIL++)); fi
 rm -rf "$other_dir"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'Run ``uv run ${CLAUDE_SKILL_DIR}/scripts/x.py``.' 'starts uv in the session' present \
