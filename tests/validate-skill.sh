@@ -936,7 +936,7 @@ py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find
 # 0.14.0); the line is the one of coding_agent_cli_toolset's cli-tools skill.
 # proj_case <pyproject content|-> <line> <present|absent> <label>
 proj_case() {
-    local toml="$1" line="$2" want="$3" label="$4" dir out got=absent
+    local toml="$1" line="$2" want="$3" label="$4" dir out pat got=absent
     dir="$(mktemp -d)"; mkdir -p "$dir/skills/d"
     printf '%s\n' "$PY_MANIFEST" > "$dir/plugin.json"
     printf 'print(1)\n' > "$dir/audit.py"
@@ -945,7 +945,9 @@ proj_case() {
     out="$(run_validator fallback "$dir")"
     rm -rf "$dir"
     grep -qF 'Validation Summary' <<<"$out" || got=aborted
-    if grep -qF 'starts uv in the session' <<<"$out"; then got=present; fi
+    # An accepted line must be free of every finding of the Python checks.
+    if [[ "$want" == present ]]; then pat='starts uv in the session'; else pat='SKILL.md:[0-9]+: '; fi
+    if grep -qE "$pat" <<<"$out"; then got=present; fi
     if [[ "$got" == "$want" ]]; then ((PASS++)); else
         echo "  FAIL [uv-project] $label: expected $want, got $got"; ((FAIL++)); fi
     return 0
@@ -984,11 +986,25 @@ proj_case - 'uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../..
 # shellcheck disable=SC2016
 proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "$PWD" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
     "--directory of the session's directory is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'UV_NO_PROJECT=1 uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "a UV_ assignment in front of --project is reported"
+# shellcheck disable=SC2016
+proj_case "$project"'\ntool.uv.managed = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "managed = false as a dotted key is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" --python "$PWD/.venv/bin/python" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a --python path next to --directory is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a UV_ assignment in front of --directory is reported"
 # Recorded terminal output, shaped like it-maintenance-skill's traefik-update.md.
 proj_case - $'```\nbjoern@kubuntu ~ → uv run <skill-base>/audit.py\nverified\n```' absent \
     "a line with a host prompt is recorded output"
-proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\nme@host:~/x$ uv run <skill-base>/audit.py\n```' absent \
+proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\n(venv) me@host:~/x$ uv run <skill-base>/audit.py\nme@host:/# python3 <skill-base>/audit.py\n```' absent \
     "the common bash prompts are recorded output"
+proj_case - $'```\nnpm@11 > log; uv run <skill-base>/audit.py\n```' present \
+    "a redirection after a name@version is no prompt"
 proj_case - $'```\n$ uv run <skill-base>/audit.py\n```' present \
     "a bare dollar prompt is still an instruction"
 proj_case - $'```\nssh me@host uv run <skill-base>/audit.py\n```' present \

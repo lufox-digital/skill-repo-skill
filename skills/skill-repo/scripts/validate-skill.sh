@@ -368,26 +368,43 @@ def option(opts, name):
 # .venv it finds from the session's directory, and so it does for every script
 # when DIR has no pyproject.toml, when that file sets managed = false, and with
 # --no-project, --isolated or --active. An option not listed here is reported.
-PROJECT_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
+PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
+
+
+def only_dir(opts, name):
+    """The repository directory of option name when only plain options join it."""
+    dirs = option(opts, name)
+    rest = [o for o in opts if o not in PLAIN_OPTS]
+    return own_dir(dirs[0]) if dirs and rest in ([name, dirs[0]], [name + "=" + dirs[0]]) else None
 
 
 def own_project(opts):
-    dirs = option(opts, "--project")
-    if len(dirs) != 1 or opts[-1] not in ("python", "python3"):
+    if opts[-1:] not in (["python"], ["python3"]):
         return False
-    rest = [o for o in opts[:-1] if o not in PROJECT_OPTS]
-    if rest not in (["--project", dirs[0]], ["--project=" + dirs[0]]):
-        return False
-    path = own_dir(dirs[0])
+    path = only_dir(opts[:-1], "--project")
     toml = path / "pyproject.toml" if path else None
     if toml is None or not toml.is_file():
         return False
-    return not re.search(r"(?m)^\s*managed\s*=\s*false\b", toml.read_text(encoding="utf-8", errors="replace"))
+    # A regular expression, since tomllib needs Python 3.11 and this validator
+    # runs on any python3. It also matches a comment, which only reports more.
+    return not re.search(r"\bmanaged\s*=\s*false\b", toml.read_text(encoding="utf-8", errors="replace"))
+
+
+def own_project_call(segment):
+    """Whether the python after segment is the one of an own_project() start."""
+    m = re.search(r"\buv\s+run\b", segment)
+    if not m or re.search(r"\bUV_\w+=", segment[: m.start()]):
+        return False
+    try:
+        return own_project([*shlex.split(segment[m.end():]), "python"])
+    except ValueError:
+        return False
 
 
 # A line of a recorded terminal session, "user@host ~ → command" or
-# "[user@host dir]$ command": evidence of a past run, not an instruction.
-HOST_PROMPT = re.compile(r"\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?\s*[$#%>→❯➜]\s")
+# "(venv) [user@host dir]$ command": evidence of a past run, not an
+# instruction. A ">" is no prompt here: "npm@11 > log" redirects.
+HOST_PROMPT = re.compile(r"\s*(?:\(\S+\)\s*)?\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?\s*[$#%→❯➜]\s")
 
 
 def first_step(cmd):
@@ -466,10 +483,13 @@ def check(cmds, raw, nested=False, outer=None):
             # name a directory of the skill or plugin, never the project.
             # Inside a quoted command line, as in a hook's "command", the
             # plugin root counts also in an example for another plugin.
-            dirs = option(opts, "--directory")
-            away = bool(dirs) and all(own_dir(d) for d in dirs)
-            away = away or (nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs))
-            if not (own_project(opts) or (unset == CLEAN and (away or (py and chained(cmds, idx, outer))))):
+            # A UV_... assignment in front can do what the options above do
+            # (UV_NO_PROJECT, UV_PROJECT, UV_PYTHON), so it ends both forms.
+            uv_env = any(re.match(r"UV_\w+=", w) for w in words[: len(words) - len(rest)])
+            hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in option(opts, "--directory"))
+            away = hook or (not uv_env and only_dir(opts, "--directory") is not None)
+            own = not uv_env and own_project(opts)
+            if not (own or (unset == CLEAN and (away or (py and chained(cmds, idx, outer))))):
                 yield "AGENTUV", " ".join(rest)
         # Started by its path, a script runs its "uv run --script" shebang in
         # the session's directory. Outside a fenced block (inline code, a
@@ -692,6 +712,7 @@ for doc in map(Path, sys.argv[3:]):
         first, buf = None, ""
     if buf:
         logical.append((first, buf))
+    logical = [(n, line) for n, line in logical if not HOST_PROMPT.match(line)]
     for n, line in logical:
         for m in call.finditer(line):
             if m.group("name") not in shipped:
@@ -704,6 +725,8 @@ for doc in map(Path, sys.argv[3:]):
             # `uv run python …` without --python is not.
             segment = re.split(r"[;&|]", line[: m.start()])[-1]
             if re.search(r"\buv run\b", segment) and re.search(r"--python\b", segment):
+                continue
+            if own_project_call(segment):
                 continue
             # `\"` is a quote escaped inside a JSON string (hooks.json).
             shown = m.group(0).replace('\\"', "").replace('"', "")
@@ -730,8 +753,6 @@ for doc in map(Path, sys.argv[3:]):
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
         for text in [line] if raw else code_spans(line):
-            if HOST_PROMPT.match(text.lstrip()):
-                continue
             try:
                 starts = list(agent_starts(text, n in fenced))
             except RecursionError:
