@@ -86,13 +86,13 @@ Siehe [`readme-template.md`](readme-template.md) für die **exakten Überschrift
 
 Claude Code ersetzt den Platzhalter nur im Text der `SKILL.md` und in den Bash-Regeln ihres Frontmatters ([Doku](https://code.claude.com/docs/en/skills#available-string-substitutions)). Eine Referenzdatei liest der Agent mit dem Read-Tool, dort bleibt der Platzhalter stehen. Das Bash-Tool setzt auch keine Umgebungsvariable dieses Namens, gemessen mit Claude Code 2.1.356 bei geladenem Skill. Ein unverändert kopierter zweistufiger Start endet deshalb mit `error: a value is required for '--directory <DIRECTORY>' but none was supplied`.
 
-Der Hinweis steht in jeder betroffenen Datei, weil der Agent oft nur diese eine öffnet. Er gehört unter die Überschrift der Datei, als ein Absatz in der Sprache der Datei:
+Der Hinweis steht in jeder betroffenen Datei, weil der Agent oft nur diese eine öffnet. Er gehört unter die Überschrift der Datei und außerhalb jedes Codeblocks, als ein Absatz in der Sprache der Datei:
 
 ```markdown
 > `${CLAUDE_SKILL_DIR}` is a placeholder in this file: Claude Code replaces it only in `SKILL.md`, and the shell does not set it. Before you run a command or open a path from this file, replace it with the absolute path of the directory that holds this skill's `SKILL.md`. Claude Code prints that path as "Base directory for this skill" when the skill loads.
 ```
 
-`validate-skill.sh` erkennt den Hinweis an den Worten `Base directory for this skill`; sie bleiben deshalb auch in einem deutschen Hinweis wörtlich stehen. Fehlen sie vor der ersten Verwendung, meldet die Prüfung die Datei einmal als Warnung. Ein Stück Inline-Code, das nur aus dem Platzhalter besteht, und eine Regel wie `Bash(${CLAUDE_SKILL_DIR}/scripts/*)` zählen als Erwähnung, nicht als Verwendung. Eine Erklärung in der Datei, nach der Claude Code den Platzhalter auch dort ersetzt, ist falsch und wird entfernt.
+`validate-skill.sh` erkennt den Hinweis an den Worten `Base directory for this skill`; sie bleiben deshalb auch in einem deutschen Hinweis wörtlich stehen. Fehlen sie vor der ersten Verwendung, meldet die Prüfung die Datei einmal als Warnung. Ein Stück Inline-Code, das nur aus dem Platzhalter besteht, und eine Regel wie `Bash(${CLAUDE_SKILL_DIR}/scripts/*)` zählen als Erwähnung, nicht als Verwendung. Eine Erklärung in einer Referenzdatei, nach der Claude Code den Platzhalter auch in dieser Datei ersetzt, ist falsch und wird entfernt. Eine Datei namens `SKILL.md` unter `templates/` braucht keinen Hinweis, weil Claude Code den Platzhalter in der daraus erzeugten Datei ersetzt.
 
 Der Agent setzt den Pfad ein und definiert ihn nicht als Shell-Variable vor dem Befehl (`CLAUDE_SKILL_DIR=…; …`): Bei einem direkt gestarteten Skript trifft die Regel in `allowed-tools` sonst nicht, siehe [allowed-tools](#allowed-tools-vorab-gewährte-rechte).
 

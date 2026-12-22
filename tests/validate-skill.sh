@@ -1018,6 +1018,7 @@ ref_case workflows/w.md "$ref_cmd" present "a command in workflows/ without the 
 ref_case references/topic/r.md "$ref_cmd" present "a command in a references/ subdirectory without the note warns"
 ref_case templates/t.md "$ref_cmd" present "a command in templates/ without the note warns"
 ref_case SKILL.md "$ref_cmd" absent "SKILL.md needs no note"
+ref_case templates/SKILL.md "$ref_cmd" absent "a template of a SKILL.md needs no note"
 ref_case references/r.md "$ref_note"$'\n\n'"$ref_cmd" absent "the note before the command is enough"
 ref_case references/r.md "$ref_cmd"$'\n\n'"$ref_note" present "a note after the first command warns"
 # shellcheck disable=SC2016

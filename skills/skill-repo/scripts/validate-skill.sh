@@ -1009,7 +1009,8 @@ PYEOF
         # recognised by the words Claude Code prints with the path, so it can be
         # in any language, and they may wrap onto the next line. The bare placeholder in inline code
         # and an allowed-tools rule are mentions, not uses. A warning: the
-        # references of the fleet do not carry the note yet.
+        # references of the fleet do not carry the note yet. A template named
+        # SKILL.md becomes a skill, where the placeholder is replaced.
         # LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
         while IFS= read -r -d '' f; do
             [[ -f "$f" ]] || continue
@@ -1026,9 +1027,9 @@ PYEOF
                 }
             ' "$f")
             if [[ -n "$placeholder_line" ]]; then
-                warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", above this line"
+                warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
             fi
-        done < <(find "$skill_dir/references" "$skill_dir/workflows" "$skill_dir/templates" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+        done < <(find "$skill_dir/references" "$skill_dir/workflows" "$skill_dir/templates" -name '*.md' ! -name SKILL.md \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
     fi
 
     # --- Flat discovery ------------------------------------------------------
