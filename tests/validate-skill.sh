@@ -925,6 +925,67 @@ py_case 755 "$good_head" 'uv run ${CLAUDE_SKILL_DIR}/../matrix-communication/scr
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" $SCRIPTS/core/jira-search.py query' 'starts uv in the session' absent \
     "the two-step form of another skill's script is quiet"
+# uv run --project DIR python SCRIPT uses the project of DIR (measured with uv
+# 0.14.0); the line is the one of coding_agent_cli_toolset's cli-tools skill.
+# proj_case <pyproject content|-> <line> <present|absent> <label>
+proj_case() {
+    local toml="$1" line="$2" want="$3" label="$4" dir out got=absent
+    dir="$(mktemp -d)"; mkdir -p "$dir/skills/d"
+    printf '%s\n' "$PY_MANIFEST" > "$dir/plugin.json"
+    printf 'print(1)\n' > "$dir/audit.py"
+    if [[ "$toml" != - ]]; then printf '%b\n' "$toml" > "$dir/pyproject.toml"; fi
+    printf -- '---\nname: d\ndescription: "Use when exercising the uv start check."\n---\n\n# D\n\n%s\n' "$line" > "$dir/skills/d/SKILL.md"
+    out="$(run_validator fallback "$dir")"
+    rm -rf "$dir"
+    grep -qF 'Validation Summary' <<<"$out" || got=aborted
+    if grep -qF 'starts uv in the session' <<<"$out"; then got=present; fi
+    if [[ "$got" == "$want" ]]; then ((PASS++)); else
+        echo "  FAIL [uv-project] $label: expected $want, got $got"; ((FAIL++)); fi
+    return 0
+}
+project='[project]\nname = "p"\nversion = "0"'
+# shellcheck disable=SC2016
+proj_case "$project" '`uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py`,' absent \
+    "uv run --project of the plugin with python is quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --offline --project="${CLAUDE_PLUGIN_ROOT}" python3 "${CLAUDE_PLUGIN_ROOT}/audit.py"' absent \
+    "the --project= form with --offline is quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project without python is reported"
+# shellcheck disable=SC2016
+proj_case - 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a directory without pyproject.toml is reported"
+# shellcheck disable=SC2016
+proj_case "$project"'\n[tool.uv]\nmanaged = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of an unmanaged project is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --isolated --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--isolated next to --project is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project . python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of the session's directory is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project above the repository is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' absent \
+    "--directory of the skill with a clean environment is quiet"
+# shellcheck disable=SC2016
+proj_case - 'uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "--directory with an active VIRTUAL_ENV possible is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "$PWD" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "--directory of the session's directory is reported"
+# Recorded terminal output, shaped like it-maintenance-skill's traefik-update.md.
+proj_case - $'```\nbjoern@kubuntu ~ → uv run <skill-base>/audit.py\nverified\n```' absent \
+    "a line with a host prompt is recorded output"
+proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\nme@host:~/x$ uv run <skill-base>/audit.py\n```' absent \
+    "the common bash prompts are recorded output"
+proj_case - $'```\n$ uv run <skill-base>/audit.py\n```' present \
+    "a bare dollar prompt is still an instruction"
+proj_case - $'```\nssh me@host uv run <skill-base>/audit.py\n```' present \
+    "a host name inside a command is no prompt"
 # The PowerShell form (skill-repo-skill#526), shaped like retro-skill's workflow.md.
 ps_clean='Remove-Item Env:VIRTUAL_ENV, Env:CONDA_PREFIX -ErrorAction Ignore'
 # shellcheck disable=SC2016

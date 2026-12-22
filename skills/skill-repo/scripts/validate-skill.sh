@@ -346,6 +346,50 @@ def foreign_path(word):
     return re.match(r"\$|PLACEHOLDER", word) is not None
 
 
+# A directory of this repository, named through the variable for the skill or
+# the plugin, or None. Another path may be the session's project.
+def own_dir(word):
+    m = re.fullmatch(r"\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}?((?:/[^/$]+)*)/?", word)
+    base = (skill if m.group(1) == "SKILL_DIR" else repo) if m else None
+    if base is None:
+        return None
+    path, root = (base / m.group(2).lstrip("/")).resolve(), repo.resolve()
+    return path if path.is_dir() and (path == root or root in path.parents) else None
+
+
+def option(opts, name):
+    vals = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == name]
+    return vals + [o.split("=", 1)[1] for o in opts if o.startswith(name + "=")]
+
+
+# uv run --project DIR python SCRIPT takes the interpreter of the project in
+# DIR, also with an active VIRTUAL_ENV (measured with uv 0.14.0). That needs
+# all of it: without "python" uv runs a script with a PEP 723 block in the
+# .venv it finds from the session's directory, and so it does for every script
+# when DIR has no pyproject.toml, when that file sets managed = false, and with
+# --no-project, --isolated or --active. An option not listed here is reported.
+PROJECT_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
+
+
+def own_project(opts):
+    dirs = option(opts, "--project")
+    if len(dirs) != 1 or opts[-1] not in ("python", "python3"):
+        return False
+    rest = [o for o in opts[:-1] if o not in PROJECT_OPTS]
+    if rest not in (["--project", dirs[0]], ["--project=" + dirs[0]]):
+        return False
+    path = own_dir(dirs[0])
+    toml = path / "pyproject.toml" if path else None
+    if toml is None or not toml.is_file():
+        return False
+    return not re.search(r"(?m)^\s*managed\s*=\s*false\b", toml.read_text(encoding="utf-8", errors="replace"))
+
+
+# A line of a recorded terminal session, "user@host ~ → command" or
+# "[user@host dir]$ command": evidence of a past run, not an instruction.
+HOST_PROMPT = re.compile(r"\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?\s*[$#%>→❯➜]\s")
+
+
 def first_step(cmd):
     _, words, subs = cmd
     k = len(words) - len(skip_keywords(words))
@@ -418,13 +462,14 @@ def check(cmds, raw, nested=False, outer=None):
             py = any(o == "--python" and opts[k + 1:k + 2] and opts[k + 1] in PYREF for k, o in enumerate(opts)) or any(
                 o in {"--python=" + p for p in PYREF} for o in opts
             )
-            # Inside a quoted command line the hook form is fine too: it is
-            # what a hook in settings.json or hooks.json runs.
-            # Its --directory must name the plugin root, never the project.
-            dirs = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "--directory"]
-            dirs += [o.split("=", 1)[1] for o in opts if o.startswith("--directory=")]
-            hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs)
-            if not (unset == CLEAN and (hook or (py and chained(cmds, idx, outer)))):
+            # --directory moves uv out of the session's directory; it must
+            # name a directory of the skill or plugin, never the project.
+            # Inside a quoted command line, as in a hook's "command", the
+            # plugin root counts also in an example for another plugin.
+            dirs = option(opts, "--directory")
+            away = bool(dirs) and all(own_dir(d) for d in dirs)
+            away = away or (nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs))
+            if not (own_project(opts) or (unset == CLEAN and (away or (py and chained(cmds, idx, outer))))):
                 yield "AGENTUV", " ".join(rest)
         # Started by its path, a script runs its "uv run --script" shebang in
         # the session's directory. Outside a fenced block (inline code, a
@@ -685,6 +730,8 @@ for doc in map(Path, sys.argv[3:]):
         # without backticks (a fenced block, a table row) is one command line.
         raw = n in fenced or "`" not in line
         for text in [line] if raw else code_spans(line):
+            if HOST_PROMPT.match(text.lstrip()):
+                continue
             try:
                 starts = list(agent_starts(text, n in fenced))
             except RecursionError:
