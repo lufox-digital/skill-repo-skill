@@ -10,6 +10,7 @@
 - Scripts-first (mechanisch prüfbare Regeln)
 - Pflicht für README-Oberfläche
 - SKILL.md vs. Discovery
+- Platzhalter in Referenzdateien
 - allowed-tools (vorab gewährte Rechte)
 - Python-Skripte
 - Related Skills (Repo-Ebene)
@@ -76,6 +77,24 @@ Siehe [`readme-template.md`](readme-template.md) für die **exakten Überschrift
 - **Erforderlich:** `name`, `description` (mit Präfix `Use when…`).
 - **Verboten für Discovery:** eigene Schlüssel wie `slug`, `tags`, `category`, `keywords`, `seo_*` im Frontmatter.
 - **Optional** (Agent Skills / Validator): `license`, `compatibility`, `metadata`, `allowed-tools` — nur wenn technisch nötig; keine Marketing-/SEO-Felder dort. Zur Formulierung von `allowed-tools` siehe unten.
+
+---
+
+## Platzhalter in Referenzdateien
+
+**Regel: Eine Datei unter `references/` oder `workflows/`, die `${CLAUDE_SKILL_DIR}` in einem Befehl oder Pfad benutzt, sagt vor der ersten Verwendung, was dort einzusetzen ist.**
+
+Claude Code ersetzt den Platzhalter nur im Text der `SKILL.md` und in den Bash-Regeln ihres Frontmatters ([Doku](https://code.claude.com/docs/en/skills#available-string-substitutions)). Eine Referenzdatei liest der Agent mit dem Read-Tool, dort bleibt der Platzhalter stehen. Das Bash-Tool setzt auch keine Umgebungsvariable dieses Namens, gemessen mit Claude Code 2.1.356 bei geladenem Skill. Ein unverändert kopierter zweistufiger Start endet deshalb mit `error: a value is required for '--directory <DIRECTORY>'`.
+
+Der Hinweis steht in jeder betroffenen Datei, weil der Agent oft nur diese eine öffnet. Er gehört unter die Überschrift der Datei, als ein Absatz in der Sprache der Datei:
+
+```markdown
+> `${CLAUDE_SKILL_DIR}` is a placeholder in this file: Claude Code replaces it only in `SKILL.md`, and the shell does not set it. Before you run a command or open a path from this file, replace it with the absolute path of the directory that holds this skill's `SKILL.md`. Claude Code prints that path as "Base directory for this skill" when the skill loads.
+```
+
+`validate-skill.sh` erkennt den Hinweis an den Worten `Base directory for this skill`; sie bleiben deshalb auch in einem deutschen Hinweis wörtlich stehen. Fehlen sie vor der ersten Verwendung, meldet die Prüfung die Datei einmal als Warnung. Der alleinstehende Platzhalter in Inline-Code und eine Regel wie `Bash(${CLAUDE_SKILL_DIR}/scripts/*)` zählen als Erwähnung, nicht als Verwendung.
+
+Der Pfad wird eingesetzt, nicht als Shell-Variable davorgesetzt (`CLAUDE_SKILL_DIR=…; …`): Die Berechtigungsprüfung vergleicht das Kommando, wie es abgesetzt wird, siehe [allowed-tools](#allowed-tools-vorab-gewährte-rechte).
 
 ---
 
