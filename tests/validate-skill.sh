@@ -989,7 +989,7 @@ if grep -qF 'scripts/x.py: no requires-python' <<<"$dir_out"; then ((PASS++)); e
     echo "  FAIL [python-floor] a directory named scripts/bad.py hides the other findings"; ((FAIL++)); fi
 
 # Claude Code replaces ${CLAUDE_SKILL_DIR} only in SKILL.md. A file under
-# references/ or workflows/ says so before its first use (skill-repo-skill#532).
+# references/, workflows/ or templates/ says so before its first use (skill-repo-skill#532).
 echo "== Placeholder note in reference files (skill-repo-skill#532) =="
 # ref_case <file under the skill> <content> <present|absent> <label> [pattern]
 ref_case() {
@@ -1016,11 +1016,15 @@ ref_note='> Replace `${CLAUDE_SKILL_DIR}` with the path that Claude Code prints 
 ref_case references/r.md "$ref_cmd" present "a command in a reference without the note warns" 'skills/d/references/r.md:2: uses'
 ref_case workflows/w.md "$ref_cmd" present "a command in workflows/ without the note warns"
 ref_case references/topic/r.md "$ref_cmd" present "a command in a references/ subdirectory without the note warns"
+ref_case templates/t.md "$ref_cmd" present "a command in templates/ without the note warns"
 ref_case SKILL.md "$ref_cmd" absent "SKILL.md needs no note"
 ref_case references/r.md "$ref_note"$'\n\n'"$ref_cmd" absent "the note before the command is enough"
 ref_case references/r.md "$ref_cmd"$'\n\n'"$ref_note" present "a note after the first command warns"
 # shellcheck disable=SC2016
 ref_case references/r.md $'> Write the path from "Base directory for\n> this skill" in its place.\n\n'"$ref_cmd" absent "a note wrapped inside the quoted phrase counts"
+ref_case references/r.md $'> Write the path from "Base directory for \r\n> this skill" in its place.\r\n\r\n'"$ref_cmd" absent "a wrapped note with trailing blanks and CRLF counts"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Set `$CLAUDE_SKILL_DIRECTORY/config` first.' absent "a longer variable name is another variable"
 # shellcheck disable=SC2016
 ref_case references/r.md 'Read `${CLAUDE_SKILL_DIR}/config/x.yaml` first.' present "a path in inline code warns"
 # shellcheck disable=SC2016
