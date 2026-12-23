@@ -77,6 +77,14 @@ agent_docs() {
         | sort -z | while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then printf '%s\0' "$f"; fi; done
 }
 
+# plugin_docs prints the same for the PLUGIN_DOC_DIRS of the repository.
+plugin_docs() {
+    local d
+    local -a paths=()
+    for d in "${PLUGIN_DOC_DIRS[@]}"; do paths+=("$REPO_DIR/$d"); done
+    agent_docs "${paths[@]}"
+}
+
 # skill_docs <skill-dir> prints the same for the files an agent reads while it runs
 # the skill, without SKILL.md. The skill can keep them under any name (references/,
 # reference/, workflows/, assets/, agent-briefs/). evals/ and tests/ hold prompts and
@@ -87,7 +95,7 @@ skill_docs() {
     local -a paths=()
     # The root of a repository also holds docs/ and the changelog.
     if [[ "$1" -ef "$REPO_DIR" ]]; then
-        agent_docs "${PLUGIN_DOC_DIRS[@]/#/$1/}"
+        plugin_docs
         return 0
     fi
     for p in "$1"/*; do
@@ -97,6 +105,44 @@ skill_docs() {
         esac
     done
     agent_docs ${paths[@]+"${paths[@]}"}
+}
+
+# --- Placeholder note ---
+# placeholder_note_report reads a NUL-separated file list and warns about files without the note.
+# Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
+# frontmatter Bash rules, not in a file the agent reads later, and the
+# Bash tool does not export it. A file that
+# uses the placeholder says so before the first use. The note is
+# recognised by the words Claude Code prints with the path, so it can be
+# in any language, and they may wrap onto the next line. In a code block
+# they are an example. The bare placeholder in inline code
+# and an allowed-tools rule are mentions, not uses. A warning: the
+# references of the fleet do not carry the note yet. A template named
+# SKILL.md becomes a skill, where the placeholder is replaced.
+# LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
+placeholder_note_report() {
+    local f placeholder_line
+    while IFS= read -r -d '' f; do
+        [[ -f "$f" && "${f##*/}" != SKILL.md ]] || continue
+        placeholder_line=$(LC_ALL=C awk '
+            {
+                text = $0
+                sub(/[[:space:]]+$/, "", text)
+                gsub(/^[[:space:]>*-]+/, "", text)
+                if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
+                if (!fenced) {
+                    if (index(prev " " text, "Base directory for this skill")) exit
+                    prev = text
+                }
+                gsub(/Bash\([^)]*\)/, "", text)
+                gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
+                if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
+            }
+        ' "$f") || continue
+        if [[ -n "$placeholder_line" ]]; then
+            warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
+        fi
+    done
 }
 
 # --- Python floor: 3.11 through uv ---
@@ -127,8 +173,8 @@ skill_docs() {
 # py_floor_scan <repo-dir> <skill-dir|""> <doc>... prints one line per finding,
 # `HEADER <path>: <spec>`, `SHEBANG <path>` or `CALL <path>:<line>: <call>`,
 # paths relative to the repository. With a skill dir it checks that skill's
-# scripts/; without one (the repository-level run over commands/*.md and
-# hooks/hooks.json) it checks the root scripts/ and hooks/ files that
+# scripts/; without one (the repository-level run over commands/*.md,
+# hooks/hooks.json and plugin_docs) it checks the root scripts/ and hooks/ files that
 # hooks.json names, since a hook starts them on every matching tool call.
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
@@ -424,7 +470,8 @@ def only_dir(opts, name):
 
 def own_project(opts):
     """The pyproject.toml text of an accepted --project start, else ""."""
-    if skill and doc != skill / "SKILL.md":
+    # Claude Code replaces the placeholder in the path only in these files.
+    if doc.parent not in (repo / "commands", repo / "agents") and not (skill and doc == skill / "SKILL.md"):
         return ""
     if opts[-1:] not in (["python"], ["python3"]):
         return ""
@@ -829,7 +876,7 @@ py_floor_report() {
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
-            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md and agents/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "AGENTDIRECT "*) error "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
@@ -1121,38 +1168,8 @@ PYEOF
         local -a py_docs=("$skill_dir/SKILL.md")
         while IFS= read -r -d '' f; do py_docs+=("$f"); done < <(skill_docs "$skill_dir")
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
-        # Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
-        # frontmatter Bash rules, not in a file the agent reads later, and the
-        # Bash tool does not export it. A reference, runbook or template that
-        # uses the placeholder says so before the first use. The note is
-        # recognised by the words Claude Code prints with the path, so it can be
-        # in any language, and they may wrap onto the next line. In a code block
-        # they are an example. The bare placeholder in inline code
-        # and an allowed-tools rule are mentions, not uses. A warning: the
-        # references of the fleet do not carry the note yet. A template named
-        # SKILL.md becomes a skill, where the placeholder is replaced.
-        # LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
-        while IFS= read -r -d '' f; do
-            [[ -f "$f" ]] || continue
-            placeholder_line=$(LC_ALL=C awk '
-                {
-                    text = $0
-                    sub(/[[:space:]]+$/, "", text)
-                    gsub(/^[[:space:]>*-]+/, "", text)
-                    if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
-                    if (!fenced) {
-                        if (index(prev " " text, "Base directory for this skill")) exit
-                        prev = text
-                    }
-                    gsub(/Bash\([^)]*\)/, "", text)
-                    gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
-                    if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
-                }
-            ' "$f") || continue
-            if [[ -n "$placeholder_line" ]]; then
-                warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
-            fi
-        done < <(find "$skill_dir/references" "$skill_dir/workflows" "$skill_dir/templates" -name '*.md' ! -name SKILL.md \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+        # templates/ is not read for Python starts, but its files need the note.
+        placeholder_note_report < <(skill_docs "$skill_dir"; agent_docs "$skill_dir/templates")
     fi
 
     # --- Flat discovery ------------------------------------------------------
@@ -1387,7 +1404,8 @@ for f in "$REPO_DIR"/commands/*.md "$REPO_DIR"/hooks/hooks.json; do
 done
 # A root SKILL.md is the skill of that directory: its files are already checked.
 if [[ ! -f "$REPO_DIR/SKILL.md" ]]; then
-    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(agent_docs "${PLUGIN_DOC_DIRS[@]/#/$REPO_DIR/}")
+    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(plugin_docs)
+    placeholder_note_report < <(plugin_docs)
 fi
 py_floor_report "$(py_floor_scan "$REPO_DIR" "" ${py_repo_docs[@]+"${py_repo_docs[@]}"})"
 

@@ -879,7 +879,14 @@ agent_doc_case skills/d/references/templates/t.md present "a templates/ director
 agent_doc_case assets/blocks/assess.md present "a uv run in assets/ of the plugin is an error, reported once"
 agent_doc_case references/history.md present "a uv run in references/ of the plugin is an error"
 agent_doc_case agents/browser.md present "a uv run in an agent prompt is an error"
+agent_doc_case reference/r.md present "a uv run in reference/ of the plugin is an error"
+agent_doc_case workflows/w2.md present "a uv run in workflows/ of the plugin is an error"
 agent_doc_case skills/d/AGENTS.md absent "the AGENTS.md of a skill directory is for its developers"
+agent_doc_case skills/d/CLAUDE.md absent "the CLAUDE.md of a skill directory is for its developers"
+agent_doc_case skills/d/README.md absent "the README.md of a skill directory is for its developers"
+agent_doc_case skills/d/CHANGELOG.md absent "the CHANGELOG.md of a skill directory is not read"
+agent_doc_case skills/d/tests/t.md absent "tests/ of a skill is not read"
+agent_doc_case skills/d/scripts/node_modules/p/n.md absent "node_modules/ is not read"
 agent_doc_case skills/d/templates/t.md absent "templates/ of a skill is not read"
 agent_doc_case skills/d/evals/e.md absent "evals/ of a skill is not read"
 agent_doc_case docs/guide.md absent "docs/ of the repository is for people"
@@ -887,6 +894,28 @@ agent_doc_case docs/guide.md absent "docs/ of the repository is for people"
 mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
 agent_doc_case assets/a.md present "a root skill reports its assets/ once"
 agent_doc_case docs/guide.md absent "a root skill does not take in docs/"
+# bash 5.2 and later replace an & in the replacement text of ${var/pat/rep}.
+amp_dir="$other_dir&x"; mv "$other_dir" "$amp_dir"; other_dir="$amp_dir"
+agent_doc_case references/r.md present "an & in the path of the repository does not hide its files"
+# A finding in SKILL.md itself is reported once.
+# shellcheck disable=SC2016
+printf '\nuv run ${CLAUDE_SKILL_DIR}/skills/d/core/search.py query\n' >> "$other_dir/SKILL.md"
+if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF ' SKILL.md:')" == 1 ]]; then ((PASS++)); else
+    echo "  FAIL [python-floor] a finding in SKILL.md is reported once"; ((FAIL++)); fi
+# --project counts only where Claude Code replaces the placeholder in its path.
+printf '[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.11"\n' > "$other_dir/pyproject.toml"
+for project_case in commands/c.md:absent agents/a.md:absent assets/a.md:present references/r.md:present; do
+    project_doc="${project_case%:*}"; project_got=absent; mkdir -p "$(dirname "$other_dir/$project_doc")"
+    # shellcheck disable=SC2016
+    printf '# D\n\nuv run --project "${CLAUDE_PLUGIN_ROOT}" python "${CLAUDE_PLUGIN_ROOT}/skills/d/core/search.py" query\n' > "$other_dir/$project_doc"
+    if grep -qF "ERROR:"$'\033[0m'" $project_doc:3: " <<<"$(run_validator fallback "$other_dir")"; then project_got=present; fi
+    if [[ "$project_got" == "${project_case#*:}" ]]; then ((PASS++)); else
+        echo "  FAIL [python-floor] --project in $project_doc: $project_got"; ((FAIL++)); fi
+    rm "$other_dir/$project_doc"
+done
+rm "$other_dir/pyproject.toml"
+# shellcheck disable=SC2016
+sed -i '/core\/search.py query$/d' "$other_dir/SKILL.md"
 mv "$other_dir/SKILL.md" "$other_dir/skills/d/SKILL.md"
 # A direct start is an error as well.
 # shellcheck disable=SC2016
@@ -1171,6 +1200,10 @@ ref_cmd="$(printf '```bash\n%s\n```' "$two_step")"
 ref_note='> Replace `${CLAUDE_SKILL_DIR}` with the path that Claude Code prints as "Base directory for this skill".'
 ref_case references/r.md "$ref_cmd" present "a command in a reference without the note warns" 'skills/d/references/r.md:2: uses'
 ref_case workflows/w.md "$ref_cmd" present "a command in workflows/ without the note warns"
+ref_case assets/a.md "$ref_cmd" present "a command in assets/ without the note warns" 'skills/d/assets/a.md:2: uses'
+ref_case assets/a.md "$ref_note"$'\n\n'"$ref_cmd" absent "a command in assets/ after the note is quiet"
+ref_case ../../assets/a.md "$ref_cmd" present "a command in assets/ of the plugin without the note warns" ' assets/a.md:2: uses'
+ref_case evals/e.md "$ref_cmd" absent "evals/ of a skill needs no note"
 ref_case references/topic/r.md "$ref_cmd" present "a command in a references/ subdirectory without the note warns"
 ref_case templates/t.md "$ref_cmd" present "a command in templates/ without the note warns"
 ref_case SKILL.md "$ref_cmd" absent "SKILL.md needs no note"

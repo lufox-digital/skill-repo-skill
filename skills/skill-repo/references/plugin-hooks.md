@@ -155,7 +155,7 @@ the cleared environment for that call. `--directory` needs uv 0.4.16 or
 later. The search still walks up from the plugin root, so a `.venv` above
 it (for example `~/.venv`) is used; that directory belongs to the user, as
 does every directory on `PATH`. A script that the agent starts from
-`SKILL.md`, `references/` or `commands/` needs its working directory in the
+a Markdown file that the agent reads needs its working directory in the
 project, so it uses the two-step form in `repository-quality-rules.md`,
 section "Python-Skripte", instead of `--directory`.
 
