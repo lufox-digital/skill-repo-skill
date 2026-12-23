@@ -78,8 +78,9 @@ prompt="${*: -1}"
 # STUB_FLAKY=1 models the run-to-run variance that motivated sampling: exactly
 # ONE with-arm sample misses the second assertion. Which of the parallel calls
 # draws it is arbitrary, but that exactly one does is not -- the index comes
-# from an atomic mkdir ticket, so the test asserts a property rather than a
-# race. One sample is then a coin flip; three samples are a majority.
+# from a ticket file that only one call can create, so the test asserts a
+# property rather than a race. One sample is then a coin flip; three samples
+# are a majority.
 # Ticket dispenser for STUB_FLAKY, drawn ONLY by the with-skill arm -- a ticket
 # consumed by the baseline call would shift which sample draws number 1 and
 # make the test depend on scheduling.
@@ -89,7 +90,9 @@ draw_flaky_ticket() {
     mkdir -p "$STUB_TICKET_DIR" 2>/dev/null
     i=1
     while [ "$i" -le 99 ]; do
-        if mkdir "$STUB_TICKET_DIR/t$i" 2>/dev/null; then flaky_ticket=$i; return 0; fi
+        # Not mkdir: the one of uutils coreutils (0.10.0) can succeed for two
+        # callers. With noclobber the shell opens the file with O_EXCL.
+        if (set -C; : > "$STUB_TICKET_DIR/t$i") 2>/dev/null; then flaky_ticket=$i; return 0; fi
         i=$((i + 1))
     done
 }
