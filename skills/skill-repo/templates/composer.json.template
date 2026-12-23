@@ -1,5 +1,5 @@
 {
-  "name": "netresearch/{repo-name}",
+  "name": "lufox/{repo-name}",
   "description": "{Skill description}",
   "type": "ai-agent-skill",
   "license": "(MIT AND CC-BY-SA-4.0)",
@@ -14,6 +14,6 @@
     "netresearch/composer-agent-skill-plugin": "*"
   },
   "extra": {
-    "ai-agent-skill": "SKILL.md"
+    "ai-agent-skill": "skills/{skill-name}/SKILL.md"
   }
 }

@@ -78,7 +78,7 @@ The `release.yml` workflow triggers on `v*` tags, validates that the tag matches
 
 ### Composer Package
 
-- `name` must match the GitHub repo name exactly (`netresearch/{repo-name}`)
+- `name` must match the GitHub repo name exactly (`lufox/{repo-name}` for a new repository; an existing `netresearch/{repo-name}` package keeps its name)
 - `type` must be `ai-agent-skill`
 - Must require `netresearch/composer-agent-skill-plugin`
 - `extra.ai-agent-skill` must point to an existing SKILL.md path

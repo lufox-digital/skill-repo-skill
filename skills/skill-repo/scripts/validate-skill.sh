@@ -1544,7 +1544,9 @@ PYEOF
         warning "composer.json license should be '(MIT AND CC-BY-SA-4.0)', got: $COMP_LICENSE"
     fi
 
-    # Name must match GitHub repo name (netresearch/{repo-name})
+    # Name must match the repository name, under the vendor lufox. Packages that
+    # exist under the vendor netresearch keep it: a new vendor would be a new
+    # package on Packagist (references/composer-setup.md, "Renaming the package").
     COMP_NAME=$(python3 - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo ""
 import json, sys
 with open(f'{sys.argv[1]}/composer.json', 'r') as f:
@@ -1559,16 +1561,15 @@ PYEOF
         REPO_NAME=$(basename "$REMOTE_URL" .git)
     fi
     if [[ -n "$REPO_NAME" ]]; then
-        EXPECTED_NAME="netresearch/$REPO_NAME"
-        if [[ "$COMP_NAME" == "$EXPECTED_NAME" ]]; then
+        if [[ "$COMP_NAME" == "lufox/$REPO_NAME" || "$COMP_NAME" == "netresearch/$REPO_NAME" ]]; then
             success "composer.json name matches repo: $COMP_NAME"
         else
-            error "composer.json name must match repo name: expected '$EXPECTED_NAME', got '$COMP_NAME'"
+            error "composer.json name must match repo name: expected 'lufox/$REPO_NAME' (or 'netresearch/$REPO_NAME' for an existing package), got '$COMP_NAME'"
         fi
-    elif [[ "$COMP_NAME" =~ ^netresearch/.*-skill$ ]]; then
+    elif [[ "$COMP_NAME" =~ ^(lufox|netresearch)/.*-skill$ ]]; then
         success "composer.json name: $COMP_NAME (repo name check skipped - no git remote)"
     else
-        error "composer.json name must match netresearch/{repo-name}: $COMP_NAME"
+        error "composer.json name must match lufox/{repo-name} (or netresearch/{repo-name} for an existing package): $COMP_NAME"
     fi
 
     # Plugin dependency

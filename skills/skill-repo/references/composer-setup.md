@@ -34,7 +34,7 @@ Add `composer.json` to ALL skills **EXCEPT** those explicitly targeting non-PHP 
 
 ```json
 {
-  "name": "netresearch/{skill-name}-skill",
+  "name": "lufox/{repo-name}",
   "description": "{Skill description from SKILL.md}",
   "type": "ai-agent-skill",
   "license": "(MIT AND CC-BY-SA-4.0)",
@@ -50,7 +50,7 @@ Add `composer.json` to ALL skills **EXCEPT** those explicitly targeting non-PHP 
     "netresearch/composer-agent-skill-plugin": "*"
   },
   "extra": {
-    "ai-agent-skill": "SKILL.md"
+    "ai-agent-skill": "skills/{skill-name}/SKILL.md"
   }
 }
 ```
@@ -59,18 +59,19 @@ Add `composer.json` to ALL skills **EXCEPT** those explicitly targeting non-PHP 
 
 | Field | Value | Purpose |
 |-------|-------|---------|
-| `name` | `netresearch/{repo-name}` | Must match GitHub repo name exactly |
+| `name` | `lufox/{repo-name}` | Must match GitHub repo name exactly |
 | `type` | `ai-agent-skill` | Enables plugin discovery |
 | `require` | `composer-agent-skill-plugin` | Plugin dependency |
 | `extra.ai-agent-skill` | Path to SKILL.md | Skill location |
 
 ### Package Naming Convention
 
-- **Rule: composer name = GitHub repo name** (`netresearch/{repo-name}`)
+- **Rule: composer name = GitHub repo name**, under the vendor `lufox` (`lufox/{repo-name}`)
+- A package that exists under the vendor `netresearch` keeps its name (`netresearch/{repo-name}`): another vendor means another package on Packagist, see [Renaming the package](#renaming-the-package). `validate-skill.sh` accepts both vendors, each with the repository name.
 - All skill repos are named `*-skill` on GitHub
 - Examples:
-  - Repo `netresearch/typo3-docs-skill` → composer name `netresearch/typo3-docs-skill`
-  - Repo `netresearch/jira-skill` → composer name `netresearch/jira-skill`
+  - New repo `lufox-digital/example-skill` → composer name `lufox/example-skill`
+  - Repo `lufox-digital/jira-skill` → composer name `netresearch/jira-skill`, an existing package
 
 ## Multi-Skill Packages
 
@@ -78,7 +79,7 @@ For packages containing multiple skills:
 
 ```json
 {
-  "name": "netresearch/{name}-skill",
+  "name": "lufox/{repo-name}",
   "type": "ai-agent-skill",
   "extra": {
     "ai-agent-skill": [
@@ -126,7 +127,7 @@ For packages containing multiple skills:
 
 3. Check the auto-update webhook. When the Packagist account is linked to GitHub and the Packagist GitHub application has access to the organization, submitting the package makes Packagist create a repository webhook to `https://packagist.org/api/github` itself; its latest delivery in the repository's webhook settings answers 202. Only when no such hook exists, add one by hand with the values from <https://packagist.org/about#how-to-update-packages>: payload URL `https://packagist.org/api/github?username=<Packagist username>`, content type `json`, the push event only, the account's API token as the secret. Without `?username=` the hook answers 403 on every push, and Packagist keeps the state of its last crawl, so no later tag reaches `composer require`. Do not add a second hook next to a working one.
 
-   For `netresearch/*` packages the Packagist username is `netresearch`: that account is a maintainer of every `-skill` package under the vendor (41 of 41 on 2026-11-04, two of them shared with a second maintainer). Read it per package from `https://packagist.org/packages/<vendor>/<name>.json` → `.package.maintainers[].name` before using it: a package submitted from another account lists that account, and its hook needs that username. Where `netresearch` is listed, the hand-made payload URL is `https://packagist.org/api/github?username=netresearch`, and the main API token for `create-package` below is the one on that account's profile page.
+   The Packagist account is `Lufox Digital` for both vendors: it is a maintainer of every `netresearch/*-skill` package (41 of 41 on 2026-12-23, two of them shared with a second maintainer) and of the first package under `lufox`. Read the account per package from `https://packagist.org/packages/<vendor>/<name>.json` → `.package.maintainers[].name` before using it: a package submitted from another account lists that account, and its hook needs that username. The first package submitted under a vendor name reserves the vendor for its maintainers, so submit a `lufox/*` package only from this account. The main API token for `create-package` below is the one on that account's profile page. A hand-made payload URL needs the username percent-encoded (`?username=Lufox%20Digital`); this form is not tested.
 
 The API alternative to the submit form is `POST https://packagist.org/api/create-package` with the body `{"repository": "https://github.com/<org>/<repo>"}`, `Content-Type: application/json` and `Authorization: Bearer <username>:<main API token>`. It answers 202, and the first crawl followed within a minute when this was done for the skill repos. The Packagist API documentation marks the endpoint as requiring the main token; the safe token is not enough.
 

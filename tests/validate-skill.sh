@@ -513,6 +513,53 @@ composer_licence_case empty_list '[]' expect-absent \
     "composer.json license declared" "declared model does not accept an empty licence list"
 
 echo "----------------------------------------"
+echo "composer.json package name"
+echo "----------------------------------------"
+# composer_name_case <case> <repository|-> <composer name> <OK|ERROR> <pattern> <label>
+# "-" runs without a repository name: no GITHUB_REPOSITORY and no git remote.
+composer_name_case() {
+    local case_name="$1" repository="$2" name="$3" level="$4" pat="$5" label="$6" dir out
+    dir="$TMP/composer_name_$case_name"
+    rm -rf "$dir"; mkdir -p "$dir"
+    printf '{"name": "%s", "type": "ai-agent-skill"}\n' "$name" > "$dir/composer.json"
+    if [[ "$repository" == "-" ]]; then
+        # A temporary directory inside a checkout would lend its remote.
+        out="$(env -u GITHUB_REPOSITORY GIT_CEILING_DIRECTORIES="$TMP" bash "$VALIDATOR" "$dir" 2>&1)"
+    else
+        out="$(GITHUB_REPOSITORY="$repository" bash "$VALIDATOR" "$dir" 2>&1)"
+    fi
+    out="$(grep -F -- "composer.json name" <<< "$out")"
+    if grep -qF -- "$level:" <<< "$out" && grep -qF -- "$pat" <<< "$out"; then ((PASS++)); else
+        echo "  FAIL $label: expected $level with '$pat', got: $out"; ((FAIL++)); fi
+    return 0
+}
+# The template of a new repository passes in the layout that SKILL.md prescribes.
+tpl_dir="$TMP/composer_template"; mkdir -p "$tpl_dir/skills/demo"
+printf -- '---\nname: demo\ndescription: "Use when exercising the template."\n---\n\n# Demo\n' > "$tpl_dir/skills/demo/SKILL.md"
+sed -e 's/{repo-name}/demo-skill/g' -e 's/{skill-name}/demo/g' \
+    "$(dirname "$VALIDATOR")/../templates/composer.json.template" > "$tpl_dir/composer.json"
+tpl_out="$(GITHUB_REPOSITORY=lufox-digital/demo-skill bash "$VALIDATOR" "$tpl_dir" 2>&1)"
+if grep -qF 'name matches repo: lufox/demo-skill' <<< "$tpl_out" && ! grep -F 'ERROR:' <<< "$tpl_out" | grep -F 'composer.json' >&2; then ((PASS++)); else
+    echo "  FAIL composer.json.template passes for a new repository"; ((FAIL++)); fi
+composer_name_case lufox lufox-digital/new-skill lufox/new-skill OK \
+    "name matches repo: lufox/new-skill" "a new package under the vendor lufox is accepted"
+composer_name_case netresearch lufox-digital/jira-skill netresearch/jira-skill OK \
+    "name matches repo: netresearch/jira-skill" "an existing package keeps the vendor netresearch"
+composer_name_case lufox_other_repo lufox-digital/new-skill lufox/other-skill ERROR \
+    "expected 'lufox/new-skill' (or 'netresearch/new-skill' for an existing package)" \
+    "the repository name rule holds for the vendor lufox"
+composer_name_case netresearch_other_repo lufox-digital/new-skill netresearch/other-skill ERROR \
+    "got 'netresearch/other-skill'" "the repository name rule holds for the vendor netresearch"
+composer_name_case org_as_vendor lufox-digital/new-skill lufox-digital/new-skill ERROR \
+    "got 'lufox-digital/new-skill'" "the GitHub organization is not the vendor"
+composer_name_case lufox_no_remote - lufox/new-skill OK \
+    "repo name check skipped" "the vendor lufox is accepted without a repository name"
+composer_name_case netresearch_no_remote - netresearch/jira-skill OK \
+    "repo name check skipped" "the vendor netresearch is accepted without a repository name"
+composer_name_case other_vendor_no_remote - acme/new-skill ERROR \
+    "must match lufox/{repo-name}" "another vendor is rejected without a repository name"
+
+echo "----------------------------------------"
 echo "Release path checks (issue #341)"
 echo "----------------------------------------"
 # A GitLab skill repository has no release.yml and must not have one: the

@@ -1,5 +1,5 @@
 {
-  "name": "@netresearch/{repo-name}",
+  "name": "@lufox/{repo-name}",
   "version": "0.0.0-source",
   "private": true,
   "description": "{Skill description}",

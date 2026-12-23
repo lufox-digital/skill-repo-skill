@@ -89,7 +89,7 @@ Download the [latest release](https://github.com/lufox-digital/{repo-name}/relea
 ### Composer (PHP projects)
 
 ```bash
-composer require netresearch/{repo-name}
+composer require lufox/{repo-name}
 ```
 
 Requires [netresearch/composer-agent-skill-plugin](https://github.com/lufox-digital/composer-agent-skill-plugin).

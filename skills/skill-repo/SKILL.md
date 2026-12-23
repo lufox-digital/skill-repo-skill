@@ -72,11 +72,11 @@ Root `plugin.json` ([Agent Plugins 1.0.0](https://agent-plugins.org), closed fie
 
 ## composer.json
 
-Name **must match GitHub repo**. Type `ai-agent-skill`. No `version` field (from git tags). No `composer.lock`.
+Name **must match GitHub repo**, vendor `lufox`; an existing `netresearch/*` package keeps its name. Type `ai-agent-skill`. No `version` field (from git tags). No `composer.lock`.
 
 ```json
 {
-  "name": "netresearch/{repo-name}",
+  "name": "lufox/{repo-name}",
   "type": "ai-agent-skill",
   "license": "(MIT AND CC-BY-SA-4.0)",
   "require": {"netresearch/composer-agent-skill-plugin": "*"},

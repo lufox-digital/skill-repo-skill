@@ -171,8 +171,9 @@ For PHP projects, install skills as Composer packages.
 # Install the plugin first (once per project)
 composer require netresearch/composer-agent-skill-plugin
 
-# Install skills
-composer require netresearch/{repo-name}
+# Install skills; {vendor}/{repo-name} is "name" in the skill's composer.json:
+# lufox/{repo-name}, or netresearch/{repo-name} for an older package
+composer require {vendor}/{repo-name}
 ```
 
 ### How It Works
@@ -220,6 +221,10 @@ For pnpm, allowlist the coordinator's `postinstall` so it can write `AGENTS.md`:
 1. Coordinator's `postinstall` walks `node_modules` for packages declaring `aiAgentSkill: skills/<name>/SKILL.md`
 2. Validates frontmatter, then writes a `<skills_system>` block into the project's `AGENTS.md`
 3. Skill content is then visible to any agent reading `AGENTS.md`
+
+### Package name
+
+A new repository uses `@lufox/{repo-name}` in `package.json`, as in `templates/package.json.template`. An existing package keeps its `@netresearch/…` name: dependants and `node_modules` paths use it.
 
 ### What ships in the npm tarball
 
@@ -310,5 +315,5 @@ The npm path registers only `SKILL.md` content into `AGENTS.md`. **Slash command
 | Marketplace | Managed by Claude Code |
 | Skills directory | `~/.claude/skills/{plugin-name}/` (loaded in place) |
 | Release | extract into `~/.claude/skills/`; the archive supplies `{skill-name}/` |
-| Composer | `vendor/netresearch/{repo-name}/` |
-| npm | `node_modules/@netresearch/{repo-name}/` |
+| Composer | `vendor/{vendor}/{repo-name}/` |
+| npm | `node_modules/{name}/`, with `name` from the skill's `package.json` |
