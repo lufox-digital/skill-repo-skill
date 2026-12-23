@@ -1479,18 +1479,27 @@ elif [[ -f "$REPO_DIR/LICENSE" ]] && [[ ! -f "$REPO_DIR/LICENSE-MIT" ]]; then
 fi
 
 # Release path. A GitHub repository releases through .github/workflows/release.yml.
-# A GitLab repository has no such file and must not have one: the claude-code-skill
-# CI component included from .gitlab-ci.yml creates the Release from the tag
-# pipeline (references/release-discipline.md, "GitLab (git.netresearch.de) skill
-# repos release on tag too").
+# A GitLab repository has no such file and must not have one: its tag pipeline
+# creates the Release, through the claude-code-skill CI component
+# (references/release-discipline.md, "GitLab (git.netresearch.de) skill repos
+# release on tag too"), the release CI component or a job of its own.
 # Demanding release.yml there is an error nobody can act on.
 if [[ -f "$REPO_DIR/.gitlab-ci.yml" ]]; then
     # A `component:` entry naming it, outside a comment. A bare text match
     # would accept `# claude-code-skill component removed`.
     if grep -qE '^[^#]*component:[^#]*claude-code-skill' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: the claude-code-skill CI component creates the Release from the tag pipeline"
+    # The same project ships release/tag-aliases, which creates no Release.
+    elif grep -qE '^[^#]*component:[^#]*/ci-components/release/release@' "$REPO_DIR/.gitlab-ci.yml"; then
+        success "release path: the release CI component creates the Release from the tag pipeline"
+    # A job's `release:` keyword requires tag_name; a job that is only named
+    # "release" has none, and a tag_name alone is a variable or an input. Line by
+    # line, because PyYAML is not present everywhere this script runs.
+    elif grep -qE '^[[:space:]]+release:' "$REPO_DIR/.gitlab-ci.yml" \
+        && grep -qE '^[^#]*[[:space:]{]tag_name:[[:space:]]*["'\'']?[^[:space:]#"'\''}]' "$REPO_DIR/.gitlab-ci.yml"; then
+        success "release path: a job in .gitlab-ci.yml creates the Release from the tag pipeline"
     else
-        error ".gitlab-ci.yml does not include the claude-code-skill CI component — nothing creates a Release when a tag is pushed"
+        error ".gitlab-ci.yml does not include the claude-code-skill CI component, the release CI component or a job with release:tag_name — no known way creates a Release when a tag is pushed"
     fi
 elif [[ -f "$REPO_DIR/.github/workflows/release.yml" ]]; then
     success "release.yml exists"
