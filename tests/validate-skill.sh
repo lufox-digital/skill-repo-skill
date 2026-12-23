@@ -988,6 +988,55 @@ rm -rf "$dir_dir"
 if grep -qF 'scripts/x.py: no requires-python' <<<"$dir_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a directory named scripts/bad.py hides the other findings"; ((FAIL++)); fi
 
+# Claude Code replaces ${CLAUDE_SKILL_DIR} only in SKILL.md. A file under
+# references/, workflows/ or templates/ says so before its first use (skill-repo-skill#532).
+echo "== Placeholder note in reference files (skill-repo-skill#532) =="
+# ref_case <file under the skill> <content> <present|absent> <label> [pattern]
+ref_case() {
+    local file="$1" content="$2" want="$3" label="$4" pat="${5:-which Claude Code replaces only in SKILL.md}" dir out got=absent
+    dir="$(mktemp -d)"; mkdir -p "$dir/skills/d/$(dirname "$file")"
+    printf '%s\n' "$PY_MANIFEST" > "$dir/plugin.json"
+    printf -- '---\nname: d\ndescription: "Use when exercising the placeholder check."\n---\n\n# D\n\nSee references/r.md.\n' > "$dir/skills/d/SKILL.md"
+    printf '%s\n' "$content" > "$dir/skills/d/$file"
+    out="$(run_validator fallback "$dir")"
+    rm -rf "$dir"
+    # A run that aborts prints no summary, and its missing finding proves nothing.
+    grep -qF 'Validation Summary' <<<"$out" || got=aborted
+    out="$(grep -F 'WARNING' <<<"$out")"
+    if [[ "$got" != aborted ]] && grep -qF -- "$pat" <<<"$out"; then got=present; fi
+    if [[ "$got" == "$want" ]]; then ((PASS++)); else
+        echo "  FAIL [placeholder] $label: expected $want, got $got"; ((FAIL++)); fi
+    return 0
+}
+# The command is the one typo3-docs-skill#212 documents in a reference.
+# shellcheck disable=SC2016
+ref_cmd="$(printf '```bash\n%s\n```' "$two_step")"
+# shellcheck disable=SC2016
+ref_note='> Replace `${CLAUDE_SKILL_DIR}` with the path that Claude Code prints as "Base directory for this skill".'
+ref_case references/r.md "$ref_cmd" present "a command in a reference without the note warns" 'skills/d/references/r.md:2: uses'
+ref_case workflows/w.md "$ref_cmd" present "a command in workflows/ without the note warns"
+ref_case references/topic/r.md "$ref_cmd" present "a command in a references/ subdirectory without the note warns"
+ref_case templates/t.md "$ref_cmd" present "a command in templates/ without the note warns"
+ref_case SKILL.md "$ref_cmd" absent "SKILL.md needs no note"
+ref_case templates/SKILL.md "$ref_cmd" absent "a template of a SKILL.md needs no note"
+ref_case references/r.md "$ref_note"$'\n\n'"$ref_cmd" absent "the note before the command is enough"
+ref_case references/r.md "$ref_cmd"$'\n\n'"$ref_note" present "a note after the first command warns"
+# shellcheck disable=SC2016
+ref_case references/r.md '```markdown'$'\n'"$ref_note"$'\n''```'$'\n\n'"$ref_cmd" present "a note that is only an example in a code block warns"
+# shellcheck disable=SC2016
+ref_case references/r.md $'> Write the path from "Base directory for\n> this skill" in its place.\n\n'"$ref_cmd" absent "a note wrapped inside the quoted phrase counts"
+ref_case references/r.md $'> Write the path from "Base directory for \r\n> this skill" in its place.\r\n\r\n'"$ref_cmd" absent "a wrapped note with trailing blanks and CRLF counts"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Set `$CLAUDE_SKILL_DIRECTORY/config` first.' absent "a longer variable name is another variable"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Read `${CLAUDE_SKILL_DIR}/config/x.yaml` first.' present "a path in inline code warns"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Set `$CLAUDE_SKILL_DIR/config` first.' present "the form without braces warns"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Claude Code replaces `${CLAUDE_SKILL_DIR}` in SKILL.md.' absent "naming the placeholder alone is a mention"
+# shellcheck disable=SC2016
+ref_case references/r.md 'Grant `Bash(bash ${CLAUDE_SKILL_DIR}/scripts/*)` in the frontmatter.' absent "an allowed-tools rule is a mention"
+
 # The crash itself came from a slash command, outside the skill directory.
 cmd_dir="$(mktemp -d)"; mkdir -p "$cmd_dir/skills/d/scripts" "$cmd_dir/commands"
 printf '%s\n' "$PY_MANIFEST" > "$cmd_dir/plugin.json"

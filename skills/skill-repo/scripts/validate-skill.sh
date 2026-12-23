@@ -724,7 +724,7 @@ validate_skill_md() {
     local closing_line frontmatter extra_fields field_names desc compat
     local desc_chars body_lines skill_body base unnamed linked_from ref_lines
     local relative_paths count skill_dir skill_dir_rel checkpoints_justified
-    local untested misclassified f s base dangling token rel
+    local untested misclassified f s base dangling token rel placeholder_line
     # After the local declarations, not before them: `local skill_dir` resets a
     # value assigned above it, so an earlier assignment silently becomes unset
     # and `set -u` then aborts the run mid-way -- which prints no summary and
@@ -1002,6 +1002,38 @@ PYEOF
         while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then py_docs+=("$f"); fi; done \
             < <(find "$skill_dir/references" "$skill_dir/workflows" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
+        # Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
+        # frontmatter Bash rules, not in a file the agent reads later, and the
+        # Bash tool does not export it. A reference, runbook or template that
+        # uses the placeholder says so before the first use. The note is
+        # recognised by the words Claude Code prints with the path, so it can be
+        # in any language, and they may wrap onto the next line. In a code block
+        # they are an example. The bare placeholder in inline code
+        # and an allowed-tools rule are mentions, not uses. A warning: the
+        # references of the fleet do not carry the note yet. A template named
+        # SKILL.md becomes a skill, where the placeholder is replaced.
+        # LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
+        while IFS= read -r -d '' f; do
+            [[ -f "$f" ]] || continue
+            placeholder_line=$(LC_ALL=C awk '
+                {
+                    text = $0
+                    sub(/[[:space:]]+$/, "", text)
+                    gsub(/^[[:space:]>*-]+/, "", text)
+                    if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
+                    if (!fenced) {
+                        if (index(prev " " text, "Base directory for this skill")) exit
+                        prev = text
+                    }
+                    gsub(/Bash\([^)]*\)/, "", text)
+                    gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
+                    if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
+                }
+            ' "$f") || continue
+            if [[ -n "$placeholder_line" ]]; then
+                warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
+            fi
+        done < <(find "$skill_dir/references" "$skill_dir/workflows" "$skill_dir/templates" -name '*.md' ! -name SKILL.md \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
     fi
 
     # --- Flat discovery ------------------------------------------------------
