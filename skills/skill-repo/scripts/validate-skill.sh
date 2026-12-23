@@ -68,37 +68,74 @@ done
 # people and stays out.
 PLUGIN_DOC_DIRS=(agents assets reference references workflows)
 
-# agent_docs <dir> [<find test>...] prints the Markdown files below the directory,
-# NUL-separated and sorted, without node_modules/ and what the tests match. A
-# symlink counts when it resolves to a regular file.
-agent_docs() {
-    local dir="$1" f
-    shift
-    [[ -d "$dir" ]] || return 0
-    (CDPATH='' cd -- "$dir" && find . \( -name node_modules "$@" \) -prune -o -name '*.md' \( -type f -o -type l \) -print0) \
-        | sort -z | while IFS= read -r -d '' f; do if [[ -f "$dir/$f" ]]; then printf '%s\0' "$dir/${f#./}"; fi; done
-}
-
-# plugin_docs prints the same for the PLUGIN_DOC_DIRS of the repository.
-plugin_docs() {
-    local d
-    # A symlink points to files that are read at their own place.
-    for d in "${PLUGIN_DOC_DIRS[@]}"; do [[ -L "$REPO_DIR/$d" ]] || agent_docs "$REPO_DIR/$d"; done
-}
-
-# skill_docs <skill-dir> prints the same for the files an agent reads while it runs
-# the skill, without SKILL.md. The skill can keep them under any name (references/,
+# agent_docs <skill-dir|""> prints the Markdown files an agent reads for one owner,
+# NUL-separated: while it runs the skill, or in the PLUGIN_DOC_DIRS for "". SKILL.md
+# is not among them. A skill can keep its files under any name (references/,
 # reference/, workflows/, assets/, agent-briefs/). evals/ and tests/ hold prompts and
 # fixtures, templates/ the files of another repository. AGENTS.md, CLAUDE.md, README.md
-# and CHANGELOG.md next to SKILL.md address whoever develops the skill.
-skill_docs() {
-    # The root of a repository also holds docs/ and the changelog.
-    if [[ "$1" -ef "$REPO_DIR" ]]; then
-        plugin_docs
-        return 0
-    fi
-    agent_docs "$1" -o -path './.*' -o -path ./evals -o -path ./tests -o -path ./templates \
-        -o -path ./SKILL.md -o -path ./AGENTS.md -o -path ./CLAUDE.md -o -path ./README.md -o -path ./CHANGELOG.md
+# and CHANGELOG.md next to SKILL.md address whoever develops the skill. The root of a
+# repository also holds docs/ and the changelog, so a skill there has the
+# PLUGIN_DOC_DIRS as well.
+#
+# A linked file or directory is followed. A file that an owner has at its own place,
+# or that an earlier link has shown, is not printed again. A link that leads nowhere
+# or to a directory outside the repository or above it is printed itself, and so is the
+# owner when the search breaks off: py_floor_scan reports every entry that is no file.
+agent_docs() {
+    local f
+    local -a owners=()
+    for f in ${SKILL_FILES[@]+"${SKILL_FILES[@]}"}; do owners+=("$(dirname "$f")"); done
+    python3 - "$REPO_DIR" "$1" "${PLUGIN_DOC_DIRS[*]}" ${owners[@]+"${owners[@]}"} <<'PYEOF' 2>/dev/null || printf '%s\0' "${1:-$REPO_DIR}"
+import os, sys
+
+repo, wanted, root_dirs, *owners = sys.argv[1:]
+real_repo = os.path.realpath(repo)
+SKIP = {"SKILL.md", "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", "evals", "tests", "templates"}
+
+
+def starts(owner):
+    if not owner or os.path.samefile(owner, repo):
+        return [p for p in (os.path.join(owner or repo, d) for d in root_dirs.split()) if os.path.lexists(p)]
+    return [os.path.join(owner, n) for n in sorted(os.listdir(owner)) if n not in SKIP and n[0] != "."]
+
+
+def walk(path, links, visited):
+    """The Markdown files at and below path; with links also through links, and the bad links."""
+    link, name = os.path.islink(path), os.path.basename(path)
+    if link and not links or name in ("node_modules", ".git"):
+        return
+    if os.path.isdir(path):
+        real = os.path.realpath(path)
+        here = os.path.realpath(os.path.dirname(path))
+        if link and (os.path.commonpath([real, real_repo]) != real_repo or os.path.commonpath([real, here]) == real):
+            yield path
+        elif real not in visited:
+            visited.add(real)
+            # Behind a link a whole skill can appear, with the same exceptions. Its
+            # SKILL.md counts: no other owner shows it when it lies outside skills/.
+            skill = links and os.path.isfile(os.path.join(path, "SKILL.md"))
+            for entry in sorted(n for n in os.listdir(path) if n == "SKILL.md" or not skill or n not in SKIP and n[0] != "."):
+                yield from walk(os.path.join(path, entry), links, visited)
+    elif name.endswith(".md") or link and not os.path.exists(path):
+        yield path
+
+
+owners += [] if any(os.path.samefile(o, repo) for o in owners) else [""]
+if wanted not in owners:
+    sys.exit(1)
+own = {o: [f for s in starts(o) for f in walk(s, False, set())] for o in owners}
+shown = {os.path.realpath(f) for files in own.values() for f in files}
+shown |= {os.path.realpath(os.path.join(o, "SKILL.md")) for o in owners if o}
+for owner in owners:
+    linked = []
+    for f in (f for s in starts(owner) for f in walk(s, True, set())):
+        key = os.path.realpath(f) if os.path.isfile(f) else f
+        if key not in shown:
+            shown.add(key)
+            linked.append(f)
+    if owner == wanted:
+        sys.stdout.write("".join(f + "\0" for f in sorted(own[owner] + linked)))
+PYEOF
 }
 
 # --- Placeholder note ---
@@ -168,7 +205,7 @@ placeholder_note_report() {
 # `HEADER <path>: <spec>`, `SHEBANG <path>` or `CALL <path>:<line>: <call>`,
 # paths relative to the repository. With a skill dir it checks that skill's
 # scripts/; without one (the repository-level run over commands/*.md,
-# hooks/hooks.json and plugin_docs) it checks the root scripts/ and hooks/ files that
+# hooks/hooks.json and agent_docs) it checks the root scripts/ and hooks/ files that
 # hooks.json names, since a hook starts them on every matching tool call.
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
@@ -288,7 +325,7 @@ if not skill and hooks.is_file():
         return False
 
     try:
-        config = json.loads(hooks.read_text(encoding="utf-8"))
+        config = json.loads(hooks.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         print("FAILED hooks/hooks.json:", ascii(str(exc)))
         config = {}
@@ -793,6 +830,8 @@ def agent_starts(text, raw, nested=False):
 
 for doc in docs:
     if not doc.is_file():
+        why = "a link that leads nowhere, or to a directory outside the repository or above it" if doc.is_symlink() else "its files cannot be read"
+        print("FAILED", ascii(os.path.relpath(doc, repo))[1:-1] + ":", why)
         continue
     # Join shell continuations (a trailing `\`) into one logical line and
     # report the line it starts on.
@@ -1165,16 +1204,16 @@ PYEOF
     fi
 
     # --- Python floor: 3.11 through uv ---------------------------------------
-    # See py_floor_scan above. SKILL.md and skill_docs are this skill's docs,
+    # See py_floor_scan above. SKILL.md and agent_docs are this skill's docs,
     # checked also without a scripts/ of its own (they may start root scripts);
     # commands/*.md, hooks/hooks.json and the plugin's own agent files are checked
     # once at repository level.
     if [[ -n "$skill_dir" ]]; then
         local -a py_docs=("$skill_dir/SKILL.md")
-        while IFS= read -r -d '' f; do py_docs+=("$f"); done < <(skill_docs "$skill_dir")
+        while IFS= read -r -d '' f; do py_docs+=("$f"); done < <(agent_docs "$skill_dir")
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
         # templates/ is not read for Python starts, but its files need the note.
-        placeholder_note_report < <(skill_docs "$skill_dir"; agent_docs "$skill_dir/templates")
+        placeholder_note_report < <(agent_docs "$skill_dir"; find "$skill_dir/templates" -name '*.md' -print0 2>/dev/null | sort -z)
     fi
 
     # --- Flat discovery ------------------------------------------------------
@@ -1409,8 +1448,8 @@ for f in "$REPO_DIR"/commands/*.md "$REPO_DIR"/hooks/hooks.json; do
 done
 # A root SKILL.md is the skill of that directory: its files are already checked.
 if [[ ! -f "$REPO_DIR/SKILL.md" ]]; then
-    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(plugin_docs)
-    placeholder_note_report < <(plugin_docs)
+    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(agent_docs "")
+    placeholder_note_report < <(agent_docs "")
 fi
 py_floor_report "$(py_floor_scan "$REPO_DIR" "" ${py_repo_docs[@]+"${py_repo_docs[@]}"})"
 

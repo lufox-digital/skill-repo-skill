@@ -930,17 +930,90 @@ for broken_json in '{|hooks/hooks.json: ' '{"hooks": [1]}|AttributeError: '; do
         echo "  FAIL [python-floor] an input that the scan cannot read is an error with its reason: ${broken_json%|*}"; ((FAIL++)); fi
 done
 rm -r "${other_dir:?}/hooks"
-# A linked directory at the plugin root is read at its own place only.
-mkdir -p "$other_dir/skills/d/assets"; ln -s skills/d/assets "$other_dir/assets"
+# A linked directory or file is read, and a file is reported once. A link that
+# cannot be followed is an error, never a pass.
+# link_case <link> <target> <directory of the file> <pattern> <count> <label>
+rm -rf "${other_dir:?}/assets" "${other_dir:?}/docs" "${other_dir:?}/skills/d/assets"
+link_case() {
+    local link="$other_dir/$1" doc="$other_dir/$3" hits
+    mkdir -p "$(dirname "$link")" "$doc"
+    # shellcheck disable=SC2016
+    printf '# D\n\nuv run ${CLAUDE_PLUGIN_ROOT}/skills/d/core/search.py query\n' > "$doc/a.md"
+    # ln puts the link inside a directory of that name, and the case tests nothing.
+    if [[ -e "$link" ]]; then echo "  FAIL link_case: $1 exists"; ((FAIL++)); return; fi
+    ln -s "$2" "$link"
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$4")"
+    rm "$link" "$doc/a.md"
+    if [[ "$hits" == "$5" ]]; then ((PASS++)); else
+        echo "  FAIL [python-floor] $6: $hits finding(s)"; ((FAIL++)); fi
+}
+link_case assets docs/assets docs/assets ' assets/a.md:3: ' 1 "a link to a directory that nothing else reads is followed"
+link_case skills/d/linked ../../docs/assets docs/assets ' skills/d/linked/a.md:3: ' 1 "and so is one inside a skill"
+link_case assets skills/d/notes skills/d/notes 'a.md:3: ' 1 "a link to a directory of a skill reports its file once"
+link_case skills/d/more ../../reference reference 'a.md:3: ' 1 "a link from a skill to a directory of the plugin reports its file once"
+link_case skills/d/workflows/l.md ../../../docs/assets/a.md docs/assets 'l.md:3: ' 1 "a linked file is read"
+outside_dir="$(mktemp -d)"
+link_case assets "$outside_dir" docs/assets ' assets: a link that leads nowhere, .* did not finish' 1 "a link out of the repository is an error"
+link_case assets missing docs/assets ' assets: a link that leads nowhere, .* did not finish' 1 "a dangling link is an error"
+link_case assets assets docs/assets ' assets: a link that leads nowhere, .* did not finish' 1 "a link to itself is an error"
+link_case skills/d/workflows/up ../.. docs/assets ' skills/d/workflows/up: a link that leads nowhere, .* did not finish' 1 "a link to a directory above it ends and is an error"
+rmdir "$outside_dir"
+# link_error_count <pattern> <expected> <label> runs the validator on other_dir.
+link_error_count() {
+    local hits
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$1")"
+    if [[ "$hits" == "$2" ]]; then ((PASS++)); else
+        echo "  FAIL [python-floor] $3: $hits finding(s)"; ((FAIL++)); fi
+}
+unsafe_doc() {
+    mkdir -p "$(dirname "$1")"
+    # shellcheck disable=SC2016
+    printf '# D\n\nuv run ${CLAUDE_PLUGIN_ROOT}/skills/d/core/search.py query\n' > "$1"
+}
+# Two directories that link to each other, and two links to one directory.
+unsafe_doc "$other_dir/docs/a/x.md"; mkdir -p "$other_dir/docs/b"
+ln -s ../b "$other_dir/docs/a/b"; ln -s ../a "$other_dir/docs/b/a"
+ln -s docs/a "$other_dir/assets"; ln -s ../../docs/a "$other_dir/skills/d/again"
+link_error_count '/x\.md:3: ' 1 "directories that link to each other end, and their file is reported once"
+link_error_count 'did not finish' 0 "and they are no bad link"
+rm -r "$other_dir/docs" "$other_dir/assets" "$other_dir/skills/d/again"
+# A link to a whole skill shows neither its SKILL.md again nor its evals/.
+mkdir -p "$other_dir/skills/e"
+sed 's/^name: d$/name: e/' "$other_dir/skills/d/SKILL.md" > "$other_dir/skills/e/SKILL.md"
 # shellcheck disable=SC2016
-printf '# D\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\n' > "$other_dir/skills/d/assets/a.md"
-if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF 'assets/a.md:3: ')" == 1 ]]; then ((PASS++)); else
-    echo "  FAIL [python-floor] a linked assets/ at the plugin root is reported once"; ((FAIL++)); fi
-rm "$other_dir/assets"; rm -r "${other_dir:?}/skills/d/assets"
+printf '\nuv run ${CLAUDE_PLUGIN_ROOT}/skills/d/core/search.py query\n' >> "$other_dir/skills/e/SKILL.md"
+unsafe_doc "$other_dir/skills/e/evals/x.md"; ln -s ../e "$other_dir/skills/d/other"
+link_error_count 'skills/(e|d/other)/[^ ]*\.md:[0-9]+: ' 1 "a link to a skill adds no finding"
+# Outside skills/ no other owner shows its SKILL.md.
+mkdir -p "$other_dir/extra"; mv "$other_dir/skills/e" "$other_dir/extra/e"
+rm "$other_dir/skills/d/other"; ln -s ../../extra/e "$other_dir/skills/d/other"
+link_error_count ' skills/d/other/SKILL\.md:[0-9]+: ' 1 "a linked skill outside skills/ is read"
+rm -r "$other_dir/extra" "$other_dir/skills/d/other"
+# Every bad link is named.
+ln -s missing "$other_dir/assets"; ln -s missing "$other_dir/agents.tmp"
+rm -rf "${other_dir:?}/workflows"; mv "$other_dir/agents.tmp" "$other_dir/workflows"
+link_error_count ' (assets|workflows): a link that leads nowhere' 2 "each of two bad links to one target is an error"
+rm "$other_dir/assets" "$other_dir/workflows"
+# A file list that could not be made is an error, also when the scan itself works.
+mkdir -p "$other_dir/bin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$4" = "agents assets reference references workflows" ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+chmod 755 "$other_dir/bin/python3"
+PATH="$other_dir/bin:$PATH" link_error_count 'its files cannot be read .* did not finish' 2 "a file list that breaks off is an error"
+rm -r "${other_dir:?}/bin"
+# A byte order mark in hooks.json is no broken file.
+mkdir -p "$other_dir/hooks"; printf '\357\273\277{"hooks": {}}' > "$other_dir/hooks/hooks.json"
+link_error_count 'did not finish' 0 "a hooks.json with a byte order mark is read"
+rm -r "${other_dir:?}/hooks"
 # In a repository whose root is the skill, its files are reported once, docs/ not at all.
 mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
 agent_doc_case assets/a.md present "a root skill reports its assets/ once"
 agent_doc_case docs/guide.md absent "a root skill does not take in docs/"
+# The path of the repository may end in a slash.
+unsafe_doc "$other_dir/assets/a.md"
+if grep -qF ' assets/a.md:3: ' <<<"$(run_validator fallback "$other_dir/" | grep -F 'ERROR:')"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a root skill given with a trailing slash is read"; ((FAIL++)); fi
+rm "$other_dir/assets/a.md"
 # bash 5.2 and later replace an & in the replacement text of ${var/pat/rep}.
 amp_dir="$other_dir&x"; mv "$other_dir" "$amp_dir"; other_dir="$amp_dir"
 agent_doc_case references/r.md present "an & in the path of the repository does not hide its files"
