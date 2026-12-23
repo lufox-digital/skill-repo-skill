@@ -532,6 +532,14 @@ composer_name_case() {
         echo "  FAIL $label: expected $level with '$pat', got: $out"; ((FAIL++)); fi
     return 0
 }
+# The template of a new repository passes in the layout that SKILL.md prescribes.
+tpl_dir="$TMP/composer_template"; mkdir -p "$tpl_dir/skills/demo"
+printf -- '---\nname: demo\ndescription: "Use when exercising the template."\n---\n\n# Demo\n' > "$tpl_dir/skills/demo/SKILL.md"
+sed -e 's/{repo-name}/demo-skill/g' -e 's/{skill-name}/demo/g' \
+    "$(dirname "$VALIDATOR")/../templates/composer.json.template" > "$tpl_dir/composer.json"
+tpl_out="$(GITHUB_REPOSITORY=lufox-digital/demo-skill bash "$VALIDATOR" "$tpl_dir" 2>&1)"
+if grep -qF 'name matches repo: lufox/demo-skill' <<< "$tpl_out" && ! grep -F 'ERROR:' <<< "$tpl_out" | grep -F 'composer.json' >&2; then ((PASS++)); else
+    echo "  FAIL composer.json.template passes for a new repository"; ((FAIL++)); fi
 composer_name_case lufox lufox-digital/new-skill lufox/new-skill OK \
     "name matches repo: lufox/new-skill" "a new package under the vendor lufox is accepted"
 composer_name_case netresearch lufox-digital/jira-skill netresearch/jira-skill OK \

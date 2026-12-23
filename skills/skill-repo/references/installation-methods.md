@@ -222,6 +222,10 @@ For pnpm, allowlist the coordinator's `postinstall` so it can write `AGENTS.md`:
 2. Validates frontmatter, then writes a `<skills_system>` block into the project's `AGENTS.md`
 3. Skill content is then visible to any agent reading `AGENTS.md`
 
+### Package name
+
+A new repository uses `@lufox/{repo-name}` in `package.json`, as in `templates/package.json.template`. An existing package keeps its `@netresearch/…` name: dependants and `node_modules` paths use it.
+
 ### What ships in the npm tarball
 
 The `files` allowlist in `package.json` controls what npm packs. The default in `templates/package.json.template` is intentionally **minimal** — the skill payload (`skills/<name>/`), plugin metadata (`.claude-plugin/`), the canonical agent rules entry-point (`AGENTS.md`), licenses, and `README.md`:
