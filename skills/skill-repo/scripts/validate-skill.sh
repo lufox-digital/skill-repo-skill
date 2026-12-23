@@ -140,7 +140,7 @@ placeholder_note_report() {
             }
         ' "$f") || continue
         if [[ -n "$placeholder_line" ]]; then
-            warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
+            warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block (in agents/*.md write \${CLAUDE_PLUGIN_ROOT}/skills/<name> instead)"
         fi
     done
 }
@@ -315,7 +315,7 @@ call = re.compile(
     r"(?<![\w.-])(?:python3?|py\s+-3)(?:\s+-(?:[XW]\s+[^\s-]\S*|(?![XW]\s)[\w-]+))*\s+"
     + arg + r"[/\\](?P<name>[\w-]+\.py)\b"
 )
-# Agent-run commands in SKILL.md, references/ and commands/ (skill-repo-skill
+# Agent-run commands in Markdown files (skill-repo-skill
 # #518, #522). shlex splits a command line into words with shell quoting and
 # into the operators between commands; parse() nests $( ... ) and ( ... ).
 # A shipped script is accepted only in the two-step form
@@ -434,7 +434,8 @@ def foreign_path(word):
 def own_dir(word):
     m = re.fullmatch(r"\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}?((?:/[^/$]+)*)/?", word)
     base = (skill if m.group(1) == "SKILL_DIR" else repo) if m else None
-    if base is None:
+    # Claude Code replaces only the plugin variable in agents/.
+    if base is None or (m.group(1) == "SKILL_DIR" and doc.parent == repo / "agents"):
         return None
     path, root = (base / m.group(2).lstrip("/")).resolve(), repo.resolve()
     return path if path.is_dir() and (path == root or root in path.parents) else None
@@ -446,7 +447,7 @@ def own_dir(word):
 # .venv it finds from the session's directory, and so it does for every script
 # when DIR has no pyproject.toml, when that file sets managed = false, and with
 # --no-project, --isolated or --active. An option not listed here is reported.
-# Only where Claude Code replaces the variable, in SKILL.md and commands/: unset
+# Only where Claude Code replaces the variable, in SKILL.md, commands/ and agents/: unset
 # in a reference, DIR becomes /../.., and uv takes the session's .venv.
 # --python counts as plain with a version; a path can name the .venv.
 PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}

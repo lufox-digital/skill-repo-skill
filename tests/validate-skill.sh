@@ -890,6 +890,13 @@ agent_doc_case skills/d/scripts/node_modules/p/n.md absent "node_modules/ is not
 agent_doc_case skills/d/templates/t.md absent "templates/ of a skill is not read"
 agent_doc_case skills/d/evals/e.md absent "evals/ of a skill is not read"
 agent_doc_case docs/guide.md absent "docs/ of the repository is for people"
+# SKILL.md itself is no second document of its skill.
+cp "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.bak"
+# shellcheck disable=SC2016
+printf '\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\n' >> "$other_dir/skills/d/SKILL.md"
+if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF ' skills/d/SKILL.md:')" == 1 ]]; then ((PASS++)); else
+    echo "  FAIL [python-floor] a finding in skills/d/SKILL.md is reported once"; ((FAIL++)); fi
+mv "$other_dir/SKILL.bak" "$other_dir/skills/d/SKILL.md"
 # In a repository whose root is the skill, its files are reported once, docs/ not at all.
 mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
 agent_doc_case assets/a.md present "a root skill reports its assets/ once"
@@ -904,6 +911,13 @@ if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF
     echo "  FAIL [python-floor] a finding in SKILL.md is reported once"; ((FAIL++)); fi
 # --project counts only where Claude Code replaces the placeholder in its path.
 printf '[project]\nname = "x"\nversion = "1"\nrequires-python = ">=3.11"\n' > "$other_dir/pyproject.toml"
+# shellcheck disable=SC2016
+printf '# D\n\nuv run --project "${CLAUDE_SKILL_DIR}" python "${CLAUDE_SKILL_DIR}/skills/d/core/search.py" query\n' > "$other_dir/agents/s.md"
+root_out="$(run_validator fallback "$other_dir")"; rm "$other_dir/agents/s.md"
+if grep -qF "ERROR:"$'\033[0m'" agents/s.md:3: " <<<"$root_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] --project with the skill variable in agents/"; ((FAIL++)); fi
+if [[ "$(grep -cF ' agents/s.md:3: uses' <<<"$root_out")" == 1 ]]; then ((PASS++)); else
+    echo "  FAIL [placeholder] a root skill reports a missing note once"; ((FAIL++)); fi
 for project_case in commands/c.md:absent agents/a.md:absent assets/a.md:present references/r.md:present; do
     project_doc="${project_case%:*}"; project_got=absent; mkdir -p "$(dirname "$other_dir/$project_doc")"
     # shellcheck disable=SC2016
