@@ -34,7 +34,7 @@ Add `composer.json` to ALL skills **EXCEPT** those explicitly targeting non-PHP 
 
 ```json
 {
-  "name": "lufox/{skill-name}-skill",
+  "name": "lufox/{repo-name}",
   "description": "{Skill description from SKILL.md}",
   "type": "ai-agent-skill",
   "license": "(MIT AND CC-BY-SA-4.0)",
@@ -79,7 +79,7 @@ For packages containing multiple skills:
 
 ```json
 {
-  "name": "lufox/{name}-skill",
+  "name": "lufox/{repo-name}",
   "type": "ai-agent-skill",
   "extra": {
     "ai-agent-skill": [

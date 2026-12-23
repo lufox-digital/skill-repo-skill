@@ -523,7 +523,8 @@ composer_name_case() {
     rm -rf "$dir"; mkdir -p "$dir"
     printf '{"name": "%s", "type": "ai-agent-skill"}\n' "$name" > "$dir/composer.json"
     if [[ "$repository" == "-" ]]; then
-        out="$(env -u GITHUB_REPOSITORY bash "$VALIDATOR" "$dir" 2>&1)"
+        # A temporary directory inside a checkout would lend its remote.
+        out="$(env -u GITHUB_REPOSITORY GIT_CEILING_DIRECTORIES="$TMP" bash "$VALIDATOR" "$dir" 2>&1)"
     else
         out="$(GITHUB_REPOSITORY="$repository" bash "$VALIDATOR" "$dir" 2>&1)"
     fi
