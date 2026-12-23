@@ -166,7 +166,7 @@ The layout for a Lufox skill repository (one or more skills per repo):
 2. **Skills directory** — clone into `~/.claude/skills/<plugin-name>/`; loads as `<plugin-name>@skills-dir`, no marketplace (Claude Code 2.1.157+)
 3. **npx (skills.sh)** — `npx skills add <repo-url> --skill <name>` (skills only: drops hooks, agents, commands, `bin/`)
 4. **Release download** — GitHub Releases (skill files only)
-5. **Composer** — `composer require netresearch/<repo-name>` (PHP projects)
+5. **Composer** — `composer require <vendor>/<repo-name>` (PHP projects; vendor `lufox`, or `netresearch` for an existing package)
 6. **npm** — coordinator + `github:<org>/<repo>` (Node projects)
 
 ### Composer package requirements

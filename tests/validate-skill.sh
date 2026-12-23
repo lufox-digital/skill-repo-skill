@@ -513,6 +513,44 @@ composer_licence_case empty_list '[]' expect-absent \
     "composer.json license declared" "declared model does not accept an empty licence list"
 
 echo "----------------------------------------"
+echo "composer.json package name"
+echo "----------------------------------------"
+# composer_name_case <case> <repository|-> <composer name> <OK|ERROR> <pattern> <label>
+# "-" runs without a repository name: no GITHUB_REPOSITORY and no git remote.
+composer_name_case() {
+    local case_name="$1" repository="$2" name="$3" level="$4" pat="$5" label="$6" dir out
+    dir="$TMP/composer_name_$case_name"
+    rm -rf "$dir"; mkdir -p "$dir"
+    printf '{"name": "%s", "type": "ai-agent-skill"}\n' "$name" > "$dir/composer.json"
+    if [[ "$repository" == "-" ]]; then
+        out="$(env -u GITHUB_REPOSITORY bash "$VALIDATOR" "$dir" 2>&1)"
+    else
+        out="$(GITHUB_REPOSITORY="$repository" bash "$VALIDATOR" "$dir" 2>&1)"
+    fi
+    out="$(grep -F -- "composer.json name" <<< "$out")"
+    if grep -qF -- "$level:" <<< "$out" && grep -qF -- "$pat" <<< "$out"; then ((PASS++)); else
+        echo "  FAIL $label: expected $level with '$pat', got: $out"; ((FAIL++)); fi
+    return 0
+}
+composer_name_case lufox lufox-digital/new-skill lufox/new-skill OK \
+    "name matches repo: lufox/new-skill" "a new package under the vendor lufox is accepted"
+composer_name_case netresearch lufox-digital/jira-skill netresearch/jira-skill OK \
+    "name matches repo: netresearch/jira-skill" "an existing package keeps the vendor netresearch"
+composer_name_case lufox_other_repo lufox-digital/new-skill lufox/other-skill ERROR \
+    "expected 'lufox/new-skill' (or 'netresearch/new-skill' for an existing package)" \
+    "the repository name rule holds for the vendor lufox"
+composer_name_case netresearch_other_repo lufox-digital/new-skill netresearch/other-skill ERROR \
+    "got 'netresearch/other-skill'" "the repository name rule holds for the vendor netresearch"
+composer_name_case org_as_vendor lufox-digital/new-skill lufox-digital/new-skill ERROR \
+    "got 'lufox-digital/new-skill'" "the GitHub organization is not the vendor"
+composer_name_case lufox_no_remote - lufox/new-skill OK \
+    "repo name check skipped" "the vendor lufox is accepted without a repository name"
+composer_name_case netresearch_no_remote - netresearch/jira-skill OK \
+    "repo name check skipped" "the vendor netresearch is accepted without a repository name"
+composer_name_case other_vendor_no_remote - acme/new-skill ERROR \
+    "must match lufox/{repo-name}" "another vendor is rejected without a repository name"
+
+echo "----------------------------------------"
 echo "Release path checks (issue #341)"
 echo "----------------------------------------"
 # A GitLab skill repository has no release.yml and must not have one: the
