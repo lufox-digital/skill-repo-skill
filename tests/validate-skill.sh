@@ -574,7 +574,7 @@ release_case gitlab_release_job "$RELEASE_JOB" no expect-present \
     "release path: a job in .gitlab-ci.yml creates the Release" "a job with release:tag_name is a release path"
 release_case gitlab_release_job_no_error "$RELEASE_JOB" no expect-absent \
     "$NO_RELEASE_PATH" "and raises no error"
-release_case gitlab_release_job_comment 'release:\n  script: [echo]\n  #   tag_name: "x"\n' no expect-present \
+release_case gitlab_release_job_comment 'publish:\n  script: [echo]\n  release:\n    # tag_name: "x"\n' no expect-present \
     "$NO_RELEASE_PATH" "a tag_name in a comment is not a release job"
 # A job named release without the release keyword creates nothing.
 release_case gitlab_release_job_name 'release:\n  stage: release\n  script: [echo]\n' no expect-present \
@@ -582,7 +582,7 @@ release_case gitlab_release_job_name 'release:\n  stage: release\n  script: [ech
 # shellcheck disable=SC2016  # literal YAML fixture
 release_case gitlab_release_job_flow 'publish:\n  script: [echo]\n  release: {tag_name: $CI_COMMIT_TAG}\n' no expect-absent \
     "$NO_RELEASE_PATH" "a release job in flow style is a release path"
-release_case gitlab_tag_name_variable 'variables:\n  tag_name: latest\n' no expect-present \
+release_case gitlab_tag_name_variable 'release:\n  variables:\n    tag_name: latest\n' no expect-present \
     "$NO_RELEASE_PATH" "a variable named tag_name is not a release job"
 release_case gitlab_other_tag_name 'job:\n  release: x\n  variables:\n    image_tag_name: latest\n' no expect-present \
     "$NO_RELEASE_PATH" "a key that only ends in tag_name is not release:tag_name"
