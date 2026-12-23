@@ -998,10 +998,28 @@ proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKI
 # shellcheck disable=SC2016
 proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
     "a UV_ assignment in front of --directory is reported"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
+    "a hook command with a --python version is quiet"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \"$PWD/.venv/bin/python\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' present \
+    "a hook command with a --python path is reported"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' present \
+    "a hook command with a UV_ assignment is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'Run `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py` to list, or `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py` again.' absent \
+    "two accepted calls in one sentence are quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'Never set `UV_PYTHON=x`; instead of `uv run`, use `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py`.' absent \
+    "other commands named before an accepted call do not matter"
+# shellcheck disable=SC2016
+proj_case "$project" '`"command": "uv run --project \"${CLAUDE_PLUGIN_ROOT}\" python \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
+    "an accepted call in a JSON string is quiet"
 # Recorded terminal output, shaped like it-maintenance-skill's traefik-update.md.
 proj_case - $'```\nbjoern@kubuntu ~ → uv run <skill-base>/audit.py\nverified\n```' absent \
     "a line with a host prompt is recorded output"
-proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\n(venv) me@host:~/x$ uv run <skill-base>/audit.py\nme@host:/# python3 <skill-base>/audit.py\n```' absent \
+proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\n(venv) me@host:~/x$ uv run <skill-base>/audit.py\nme@host:~/x (main)$ uv run <skill-base>/audit.py\nme@host:/# python3 <skill-base>/audit.py\n```' absent \
     "the common bash prompts are recorded output"
 proj_case - $'```\nnpm@11 > log; uv run <skill-base>/audit.py\n```' present \
     "a redirection after a name@version is no prompt"

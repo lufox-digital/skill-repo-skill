@@ -357,31 +357,36 @@ def own_dir(word):
     return path if path.is_dir() and (path == root or root in path.parents) else None
 
 
-def option(opts, name):
-    vals = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == name]
-    return vals + [o.split("=", 1)[1] for o in opts if o.startswith(name + "=")]
-
-
 # uv run --project DIR python SCRIPT takes the interpreter of the project in
 # DIR, also with an active VIRTUAL_ENV (measured with uv 0.14.0). That needs
 # all of it: without "python" uv runs a script with a PEP 723 block in the
 # .venv it finds from the session's directory, and so it does for every script
 # when DIR has no pyproject.toml, when that file sets managed = false, and with
 # --no-project, --isolated or --active. An option not listed here is reported.
+# --python counts as plain with a version; a path can name the .venv.
 PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
+VERSION = re.compile(r"[<>=~!0-9., *]+")
 
 
 def only_dir(opts, name):
-    """The repository directory of option name when only plain options join it."""
-    dirs = option(opts, name)
-    rest = [o for o in opts if o not in PLAIN_OPTS]
-    return own_dir(dirs[0]) if dirs and rest in ([name, dirs[0]], [name + "=" + dirs[0]]) else None
+    """The value of option name when only plain options join it, else ""."""
+    rest, k = [], 0
+    while k < len(opts):
+        o = opts[k]
+        if o == "--python" and VERSION.fullmatch(" ".join(opts[k + 1:k + 2])):
+            k += 1
+        elif o not in PLAIN_OPTS and not (o.startswith("--python=") and VERSION.fullmatch(o[9:])):
+            rest.append(o)
+        k += 1
+    if len(rest) == 2 and rest[0] == name:
+        return rest[1]
+    return rest[0][len(name) + 1:] if len(rest) == 1 and rest[0].startswith(name + "=") else ""
 
 
 def own_project(opts):
     if opts[-1:] not in (["python"], ["python3"]):
         return False
-    path = only_dir(opts[:-1], "--project")
+    path = own_dir(only_dir(opts[:-1], "--project"))
     toml = path / "pyproject.toml" if path else None
     if toml is None or not toml.is_file():
         return False
@@ -392,6 +397,9 @@ def own_project(opts):
 
 def own_project_call(segment):
     """Whether the python after segment is the one of an own_project() start."""
+    # Only the code span the call stands in; the prose before it may name
+    # other commands. A \" is a quote inside a JSON string.
+    segment = segment.rpartition("`")[2].replace('\\"', '"')
     m = re.search(r"\buv\s+run\b", segment)
     if not m or re.search(r"\bUV_\w+=", segment[: m.start()]):
         return False
@@ -404,7 +412,7 @@ def own_project_call(segment):
 # A line of a recorded terminal session, "user@host ~ → command" or
 # "(venv) [user@host dir]$ command": evidence of a past run, not an
 # instruction. A ">" is no prompt here: "npm@11 > log" redirects.
-HOST_PROMPT = re.compile(r"\s*(?:\(\S+\)\s*)?\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?\s*[$#%→❯➜]\s")
+HOST_PROMPT = re.compile(r"\s*(?:\(\S+\)\s*)?\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?(?:\s*\([^)]*\))?\s*[$#%→❯➜]\s")
 
 
 def first_step(cmd):
@@ -486,8 +494,8 @@ def check(cmds, raw, nested=False, outer=None):
             # A UV_... assignment in front can do what the options above do
             # (UV_NO_PROJECT, UV_PROJECT, UV_PYTHON), so it ends both forms.
             uv_env = any(re.match(r"UV_\w+=", w) for w in words[: len(words) - len(rest)])
-            hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in option(opts, "--directory"))
-            away = hook or (not uv_env and only_dir(opts, "--directory") is not None)
+            root = only_dir(opts, "--directory")
+            away = not uv_env and bool(own_dir(root) or (nested and "CLAUDE_PLUGIN_ROOT" in root))
             own = not uv_env and own_project(opts)
             if not (own or (unset == CLEAN and (away or (py and chained(cmds, idx, outer))))):
                 yield "AGENTUV", " ".join(rest)
