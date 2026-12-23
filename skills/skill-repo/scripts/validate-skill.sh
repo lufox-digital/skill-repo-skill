@@ -1493,9 +1493,10 @@ if [[ -f "$REPO_DIR/.gitlab-ci.yml" ]]; then
     elif grep -qE '^[^#]*component:[^#]*/ci-components/release/release@' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: the release CI component creates the Release from the tag pipeline"
     # A job's `release:` keyword requires tag_name; a job that is only named
-    # "release" has none, and a tag_name alone is a variable or an input.
+    # "release" has none, and a tag_name alone is a variable or an input. Line by
+    # line, because PyYAML is not present everywhere this script runs.
     elif grep -qE '^[[:space:]]+release:' "$REPO_DIR/.gitlab-ci.yml" \
-        && grep -qE '^[^#]*[[:space:]{]tag_name:[[:space:]]*[^[:space:]#]' "$REPO_DIR/.gitlab-ci.yml"; then
+        && grep -qE '^[^#]*[[:space:]{]tag_name:[[:space:]]*["'\'']?[^[:space:]#"'\''}]' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: a job in .gitlab-ci.yml creates the Release from the tag pipeline"
     else
         error ".gitlab-ci.yml does not include the claude-code-skill CI component, the release CI component or a job with release:tag_name — no known way creates a Release when a tag is pushed"

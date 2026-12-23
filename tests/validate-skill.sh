@@ -582,6 +582,13 @@ release_case gitlab_release_job_name 'release:\n  stage: release\n  script: [ech
 # shellcheck disable=SC2016  # literal YAML fixture
 release_case gitlab_release_job_flow 'publish:\n  script: [echo]\n  release: {tag_name: $CI_COMMIT_TAG}\n' no expect-absent \
     "$NO_RELEASE_PATH" "a release job in flow style is a release path"
+# An empty tag_name creates nothing: GitLab refuses the job.
+for empty_tag in 'tag_name:\n' 'tag_name: ""\n' "tag_name: ''\n" 'tag_name: # none\n'; do
+    release_case gitlab_empty_tag "publish:\n  script: [echo]\n  release:\n    $empty_tag" no expect-present \
+        "$NO_RELEASE_PATH" "an empty tag_name is not a release path ($empty_tag)"
+done
+release_case gitlab_empty_tag_flow 'publish:\n  script: [echo]\n  release: {tag_name: }\n' no expect-present \
+    "$NO_RELEASE_PATH" "an empty tag_name in flow style is not a release path"
 release_case gitlab_tag_name_variable 'release:\n  variables:\n    tag_name: latest\n' no expect-present \
     "$NO_RELEASE_PATH" "a variable named tag_name is not a release job"
 release_case gitlab_other_tag_name 'job:\n  release: x\n  variables:\n    image_tag_name: latest\n' no expect-present \
