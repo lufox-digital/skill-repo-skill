@@ -367,7 +367,7 @@ def own_dir(word):
 # in a reference, DIR becomes /../.., and uv takes the session's .venv.
 # --python counts as plain with a version; a path can name the .venv.
 PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
-VERSION = re.compile(r"[<>=~!0-9., *]+")
+VERSION = re.compile(r"[<>=~! ]*[0-9][<>=~!0-9., *]*")
 
 
 def only_dir(opts, name):

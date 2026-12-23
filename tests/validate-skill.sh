@@ -1001,6 +1001,9 @@ proj_case "$project"'\ntool.uv.managed = false' 'uv run --project ${CLAUDE_SKILL
 proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" --python "$PWD/.venv/bin/python" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
     "a --python path next to --directory is reported"
 # shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" --python .. "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a --python directory of dots is no version"
+# shellcheck disable=SC2016
 proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
     "a UV_ assignment in front of --directory is reported"
 # shellcheck disable=SC2016
