@@ -1003,7 +1003,7 @@ ref_case() {
     # A run that aborts prints no summary, and its missing finding proves nothing.
     grep -qF 'Validation Summary' <<<"$out" || got=aborted
     out="$(grep -F 'WARNING' <<<"$out")"
-    if grep -qF -- "$pat" <<<"$out"; then got=present; fi
+    if [[ "$got" != aborted ]] && grep -qF -- "$pat" <<<"$out"; then got=present; fi
     if [[ "$got" == "$want" ]]; then ((PASS++)); else
         echo "  FAIL [placeholder] $label: expected $want, got $got"; ((FAIL++)); fi
     return 0
@@ -1021,6 +1021,8 @@ ref_case SKILL.md "$ref_cmd" absent "SKILL.md needs no note"
 ref_case templates/SKILL.md "$ref_cmd" absent "a template of a SKILL.md needs no note"
 ref_case references/r.md "$ref_note"$'\n\n'"$ref_cmd" absent "the note before the command is enough"
 ref_case references/r.md "$ref_cmd"$'\n\n'"$ref_note" present "a note after the first command warns"
+# shellcheck disable=SC2016
+ref_case references/r.md '```markdown'$'\n'"$ref_note"$'\n''```'$'\n\n'"$ref_cmd" present "a note that is only an example in a code block warns"
 # shellcheck disable=SC2016
 ref_case references/r.md $'> Write the path from "Base directory for\n> this skill" in its place.\n\n'"$ref_cmd" absent "a note wrapped inside the quoted phrase counts"
 ref_case references/r.md $'> Write the path from "Base directory for \r\n> this skill" in its place.\r\n\r\n'"$ref_cmd" absent "a wrapped note with trailing blanks and CRLF counts"

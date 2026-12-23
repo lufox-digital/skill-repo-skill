@@ -1007,7 +1007,8 @@ PYEOF
         # Bash tool does not export it. A reference, runbook or template that
         # uses the placeholder says so before the first use. The note is
         # recognised by the words Claude Code prints with the path, so it can be
-        # in any language, and they may wrap onto the next line. The bare placeholder in inline code
+        # in any language, and they may wrap onto the next line. In a code block
+        # they are an example. The bare placeholder in inline code
         # and an allowed-tools rule are mentions, not uses. A warning: the
         # references of the fleet do not carry the note yet. A template named
         # SKILL.md becomes a skill, where the placeholder is replaced.
@@ -1019,13 +1020,16 @@ PYEOF
                     text = $0
                     sub(/[[:space:]]+$/, "", text)
                     gsub(/^[[:space:]>*-]+/, "", text)
-                    if (index(prev " " text, "Base directory for this skill")) exit
-                    prev = text
+                    if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
+                    if (!fenced) {
+                        if (index(prev " " text, "Base directory for this skill")) exit
+                        prev = text
+                    }
                     gsub(/Bash\([^)]*\)/, "", text)
                     gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
                     if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
                 }
-            ' "$f")
+            ' "$f") || continue
             if [[ -n "$placeholder_line" ]]; then
                 warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
             fi
