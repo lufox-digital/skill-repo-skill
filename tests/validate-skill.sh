@@ -897,6 +897,29 @@ printf '\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\n' >> "$other_dir/skil
 if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF ' skills/d/SKILL.md:')" == 1 ]]; then ((PASS++)); else
     echo "  FAIL [python-floor] a finding in skills/d/SKILL.md is reported once"; ((FAIL++)); fi
 mv "$other_dir/SKILL.bak" "$other_dir/skills/d/SKILL.md"
+# The list of documents is longer than the arguments of one command may be: with a
+# stack of 512 KB the limit is 128 KB, and 700 paths of 200 characters exceed it.
+long_name="$(printf 'n%.0s' {1..200})"
+mkdir -p "$other_dir/skills/d/notes"
+for n in {1..700}; do : > "$other_dir/skills/d/notes/$long_name$n.md"; done
+long_out="$(ulimit -s 512; run_validator fallback "$other_dir")"
+if ! grep -qF 'did not finish' <<<"$long_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a long list of documents is read"; ((FAIL++)); fi
+# shellcheck disable=SC2016
+printf '# D\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\n' > "$other_dir/skills/d/notes/z.md"
+long_out="$(ulimit -s 512; run_validator fallback "$other_dir")"
+if grep -qF "ERROR:"$'\033[0m'" skills/d/notes/z.md:3: " <<<"$long_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a finding at the end of a long list is reported"; ((FAIL++)); fi
+rm -rf "$other_dir/skills/d/notes"
+# A scan that breaks off is an error, not a clean result.
+mkdir -p "$other_dir/bin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+chmod 755 "$other_dir/bin/python3"
+broken_out="$(PATH="$other_dir/bin:$PATH" run_validator fallback "$other_dir")"
+if grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish' | grep -qx 2; then ((PASS++)); else
+    echo "  FAIL [python-floor] a scan that breaks off is an error for the skill and the repository"; ((FAIL++)); fi
+rm -r "${other_dir:?}/bin"
 # In a repository whose root is the skill, its files are reported once, docs/ not at all.
 mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
 agent_doc_case assets/a.md present "a root skill reports its assets/ once"

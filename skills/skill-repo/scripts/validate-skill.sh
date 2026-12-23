@@ -68,21 +68,21 @@ done
 # people and stays out.
 PLUGIN_DOC_DIRS=(agents assets reference references workflows)
 
-# agent_docs <path>... prints the Markdown files at and below the paths, NUL-separated
-# and sorted. A symlink counts when it resolves to a regular file.
+# agent_docs <dir> [<find test>...] prints the Markdown files below the directory,
+# NUL-separated and sorted, without node_modules/ and what the tests match. A
+# symlink counts when it resolves to a regular file.
 agent_docs() {
-    local f
-    (( $# > 0 )) || return 0
-    find "$@" -name node_modules -prune -o -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null \
-        | sort -z | while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then printf '%s\0' "$f"; fi; done
+    local dir="$1" f
+    shift
+    [[ -d "$dir" ]] || return 0
+    (CDPATH='' cd -- "$dir" && find . \( -name node_modules "$@" \) -prune -o -name '*.md' \( -type f -o -type l \) -print0) \
+        | sort -z | while IFS= read -r -d '' f; do if [[ -f "$dir/$f" ]]; then printf '%s\0' "$dir/${f#./}"; fi; done
 }
 
 # plugin_docs prints the same for the PLUGIN_DOC_DIRS of the repository.
 plugin_docs() {
     local d
-    local -a paths=()
-    for d in "${PLUGIN_DOC_DIRS[@]}"; do paths+=("$REPO_DIR/$d"); done
-    agent_docs "${paths[@]}"
+    for d in "${PLUGIN_DOC_DIRS[@]}"; do agent_docs "$REPO_DIR/$d"; done
 }
 
 # skill_docs <skill-dir> prints the same for the files an agent reads while it runs
@@ -91,20 +91,13 @@ plugin_docs() {
 # fixtures, templates/ the files of another repository. AGENTS.md, CLAUDE.md, README.md
 # and CHANGELOG.md next to SKILL.md address whoever develops the skill.
 skill_docs() {
-    local p
-    local -a paths=()
     # The root of a repository also holds docs/ and the changelog.
     if [[ "$1" -ef "$REPO_DIR" ]]; then
         plugin_docs
         return 0
     fi
-    for p in "$1"/*; do
-        case "${p##*/}" in
-            SKILL.md | AGENTS.md | CLAUDE.md | README.md | CHANGELOG.md | evals | tests | templates) ;;
-            *) paths+=("$p") ;;
-        esac
-    done
-    agent_docs ${paths[@]+"${paths[@]}"}
+    agent_docs "$1" -o -path './.*' -o -path ./evals -o -path ./tests -o -path ./templates \
+        -o -path ./SKILL.md -o -path ./AGENTS.md -o -path ./CLAUDE.md -o -path ./README.md -o -path ./CHANGELOG.md
 }
 
 # --- Placeholder note ---
@@ -178,9 +171,14 @@ placeholder_note_report() {
 # hooks.json names, since a hook starts them on every matching tool call.
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
-    python3 - "$@" <<'PYEOF' 2>/dev/null || true
+    # The documents go through a descriptor: as arguments, a long list exceeds
+    # the limit of the system. A scan that did not finish is a finding (FAILED).
+    python3 - "$1" "$2" 3< <(shift 2; (( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED"
 import os, re, shlex, sys
 from pathlib import Path
+
+with open(3, "rb") as fh:
+    docs = [Path(os.fsdecode(p)) for p in fh.read().split(b"\0") if p]
 
 repo = Path(sys.argv[1])
 skill = Path(sys.argv[2]) if sys.argv[2] else None
@@ -788,7 +786,7 @@ def agent_starts(text, raw, nested=False):
     yield from check(cmds, raw, nested)
 
 
-for doc in map(Path, sys.argv[3:]):
+for doc in docs:
     if not doc.is_file():
         continue
     # Join shell continuations (a trailing `\`) into one logical line and
@@ -873,6 +871,7 @@ py_floor_report() {
     local line
     while IFS= read -r line; do
         case "$line" in
+            FAILED) error "the check of the documented Python starts did not finish, so its findings are missing or incomplete; run the validator with a working python3" ;;
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
