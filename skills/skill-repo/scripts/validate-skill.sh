@@ -363,6 +363,8 @@ def own_dir(word):
 # .venv it finds from the session's directory, and so it does for every script
 # when DIR has no pyproject.toml, when that file sets managed = false, and with
 # --no-project, --isolated or --active. An option not listed here is reported.
+# Only where Claude Code replaces the variable, in SKILL.md and commands/: unset
+# in a reference, DIR becomes /../.., and uv takes the session's .venv.
 # --python counts as plain with a version; a path can name the .venv.
 PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
 VERSION = re.compile(r"[<>=~!0-9., *]+")
@@ -384,6 +386,8 @@ def only_dir(opts, name):
 
 
 def own_project(opts):
+    if skill and doc.name != "SKILL.md":
+        return False
     if opts[-1:] not in (["python"], ["python3"]):
         return False
     path = own_dir(only_dir(opts[:-1], "--project"))

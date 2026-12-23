@@ -934,7 +934,7 @@ py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find
     "the two-step form of another skill's script is quiet"
 # uv run --project DIR python SCRIPT uses the project of DIR (measured with uv
 # 0.14.0); the line is the one of coding_agent_cli_toolset's cli-tools skill.
-# proj_case <pyproject content|-> <line> <present|absent> <label>
+# proj_case <pyproject content|-> <line> <present|absent> <label> [reference file]
 proj_case() {
     local toml="$1" line="$2" want="$3" label="$4" dir out pat got=absent
     dir="$(mktemp -d)"; mkdir -p "$dir/skills/d"
@@ -942,6 +942,11 @@ proj_case() {
     printf 'print(1)\n' > "$dir/audit.py"
     if [[ "$toml" != - ]]; then printf '%b\n' "$toml" > "$dir/pyproject.toml"; fi
     printf -- '---\nname: d\ndescription: "Use when exercising the uv start check."\n---\n\n# D\n\n%s\n' "$line" > "$dir/skills/d/SKILL.md"
+    if [[ -n "${5:-}" ]]; then
+        mkdir -p "$dir/skills/d/references"
+        mv "$dir/skills/d/SKILL.md" "$dir/skills/d/references/$5"
+        printf -- '---\nname: d\ndescription: "Use when exercising the uv start check."\n---\n\n# D\n\nSee references/%s.\n' "$5" > "$dir/skills/d/SKILL.md"
+    fi
     out="$(run_validator fallback "$dir")"
     rm -rf "$dir"
     grep -qF 'Validation Summary' <<<"$out" || got=aborted
@@ -1016,6 +1021,10 @@ proj_case "$project" 'Never set `UV_PYTHON=x`; instead of `uv run`, use `uv run 
 # shellcheck disable=SC2016
 proj_case "$project" '`"command": "uv run --project \"${CLAUDE_PLUGIN_ROOT}\" python \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
     "an accepted call in a JSON string is quiet"
+# In a reference the variable stays unset, and DIR becomes /../.. there.
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project in a reference file is reported" r.md
 # Recorded terminal output, shaped like it-maintenance-skill's traefik-update.md.
 proj_case - $'```\nbjoern@kubuntu ~ → uv run <skill-base>/audit.py\nverified\n```' absent \
     "a line with a host prompt is recorded output"
