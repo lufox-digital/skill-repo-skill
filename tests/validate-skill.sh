@@ -258,23 +258,23 @@ at_case 'allowed-tools: Bash(uv:*) Read'                                      ye
 at_case 'allowed-tools: Bash(git:*,make:*,bash:*) Read'                       yes warn  'comma syntax hides bash'
 at_case 'allowed-tools: Bash Read Write'                                      yes warn  'bare Bash'
 # A Bash(uv run ...) grant starts the plain form without a prompt (skill-repo-skill#518).
-atuv_case() { # atuv_case <allowed-tools line> <expect:warn|quiet> <label>
+atuv_case() { # atuv_case <allowed-tools line> <expect:error|quiet> <label>
     local line="$1" expect="$2" label="$3" dir out hit
     dir="$(mktemp -d)"; mkdir -p "$dir/skills/d/scripts"
     printf '#!/usr/bin/env bash\necho hi\n' > "$dir/skills/d/scripts/x.sh"
     printf '{"name":"d","version":"1.0.0"}\n' > "$dir/plugin.json"
     printf -- '---\nname: d\ndescription: "Use when exercising the allowed-tools check."\n%s\n---\n\n# D\n' "$line" > "$dir/skills/d/SKILL.md"
     out="$(run_validator fallback "$dir")"
-    hit="$(grep -cF "allowed-tools grants 'uv run'" <<<"$out" || true)"
+    hit="$(grep -cE "ERROR:.*allowed-tools grants 'uv run'" <<<"$out" || true)"
     rm -rf "$dir"
-    if [[ "$expect" == warn && "$hit" -ge 1 ]] || [[ "$expect" == quiet && "$hit" -eq 0 ]]; then ((PASS++)); else
+    if [[ "$expect" == error && "$hit" -ge 1 ]] || [[ "$expect" == quiet && "$hit" -eq 0 ]]; then ((PASS++)); else
         echo "  FAIL [allowed-tools] $label: expected $expect, got $hit hit(s)"; ((FAIL++)); fi
 }
 # shellcheck disable=SC2016
-atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' warn 'uv run grant'
-atuv_case 'allowed-tools: Bash(uv run:*) Read' warn 'uv run prefix grant'
-atuv_case 'allowed-tools: Bash(uv:*) Read' warn 'uv prefix grant'
-atuv_case 'allowed-tools: Bash(uv *) Read' warn 'uv wildcard grant'
+atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/*) Read' error 'uv run grant'
+atuv_case 'allowed-tools: Bash(uv run:*) Read' error 'uv run prefix grant'
+atuv_case 'allowed-tools: Bash(uv:*) Read' error 'uv prefix grant'
+atuv_case 'allowed-tools: Bash(uv *) Read' error 'uv wildcard grant'
 atuv_case 'allowed-tools: Bash(uvx:*) Read' quiet 'uvx grant'
 # shellcheck disable=SC2016
 atuv_case 'allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/*) Read' quiet 'scripts grant without uv run'
@@ -836,13 +836,13 @@ printf '%b\nprint(1)\n' "$good_head" > "$nested_dir/skills/d/scripts/x.py"; chmo
 printf -- '---\nname: d\ndescription: "Use when exercising the Python floor check."\n---\n\n# D\n\nSee references/topic/r.md.\n' > "$nested_dir/skills/d/SKILL.md"
 # shellcheck disable=SC2016
 printf '# R\n\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py\n' > "$nested_dir/skills/d/references/topic/r.md"
-# The location and the uv diagnostic must sit on one WARNING line.
-if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+# The location and the uv diagnostic must sit on one ERROR line.
+if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a references/ subdirectory warns"; ((FAIL++)); fi
 # A reference that is a symlink to a regular file is read too.
 mv "$nested_dir/skills/d/references/topic/r.md" "$nested_dir/extra.md"
 ln -s ../../../../extra.md "$nested_dir/skills/d/references/topic/r.md"
-if grep -F 'WARNING' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a symlinked reference warns"; ((FAIL++)); fi
 rm -rf "$nested_dir"
 # A script outside scripts/ (core/) and a runbook in workflows/ count too.
@@ -854,10 +854,17 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 # shellcheck disable=SC2016
 printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
 other_out="$(run_validator fallback "$other_dir")"
-if grep -F 'WARNING' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -F 'ERROR:' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
 if ! grep -qF 'workflows/w.md:4' <<<"$other_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a .py under tests/ is not a shipped script"; ((FAIL++)); fi
+# A direct start is an error as well.
+# shellcheck disable=SC2016
+printf '# W\n\n"${CLAUDE_SKILL_DIR}/core/search.py" query\n' > "$other_dir/skills/d/workflows/w.md"
+other_out="$(run_validator fallback "$other_dir")"
+other_out="$(grep -F 'ERROR:' <<<"$other_out")"
+if grep -qF 'starts a shipped script by its path' <<<"$other_out"; then ((PASS++)); else
+    echo "  FAIL [python-floor] a direct start is an error"; ((FAIL++)); fi
 rm -rf "$other_dir"
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'Run ``uv run ${CLAUDE_SKILL_DIR}/scripts/x.py``.' 'starts uv in the session' present \
@@ -925,6 +932,125 @@ py_case 755 "$good_head" 'uv run ${CLAUDE_SKILL_DIR}/../matrix-communication/scr
 # shellcheck disable=SC2016
 py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" $SCRIPTS/core/jira-search.py query' 'starts uv in the session' absent \
     "the two-step form of another skill's script is quiet"
+# uv run --project DIR python SCRIPT uses the project of DIR (measured with uv
+# 0.14.0); the line is the one of coding_agent_cli_toolset's cli-tools skill.
+# proj_case <pyproject content|-> <line> <present|absent> <label> [reference file] [pattern]
+proj_case() {
+    local toml="$1" line="$2" want="$3" label="$4" dir out pat got=absent
+    dir="$(mktemp -d)"; mkdir -p "$dir/skills/d"
+    printf '%s\n' "$PY_MANIFEST" > "$dir/plugin.json"
+    printf 'print(1)\n' > "$dir/audit.py"
+    if [[ "$toml" != - ]]; then printf '%b\n' "$toml" > "$dir/pyproject.toml"; fi
+    printf -- '---\nname: d\ndescription: "Use when exercising the uv start check."\n---\n\n# D\n\n%s\n' "$line" > "$dir/skills/d/SKILL.md"
+    if [[ -n "${5:-}" ]]; then
+        mkdir -p "$dir/skills/d/references"
+        mv "$dir/skills/d/SKILL.md" "$dir/skills/d/references/$5"
+        printf -- '---\nname: d\ndescription: "Use when exercising the uv start check."\n---\n\n# D\n\nSee references/%s.\n' "$5" > "$dir/skills/d/SKILL.md"
+    fi
+    out="$(run_validator fallback "$dir")"
+    rm -rf "$dir"
+    grep -qF 'Validation Summary' <<<"$out" || got=aborted
+    # An accepted line must be free of every finding of the Python checks.
+    if [[ "$want" == present ]]; then pat="${6:-starts uv in the session}"; else pat='SKILL.md:[0-9]+: '; fi
+    if [[ "$got" != aborted ]] && grep -qE "$pat" <<<"$out"; then got=present; fi
+    if [[ "$got" == "$want" ]]; then ((PASS++)); else
+        echo "  FAIL [uv-project] $label: expected $want, got $got"; ((FAIL++)); fi
+    return 0
+}
+project='[project]\nname = "p"\nversion = "0"\nrequires-python = ">=3.11"'
+# shellcheck disable=SC2016
+proj_case "$project" '`uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py`,' absent \
+    "uv run --project of the plugin with python is quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --offline --project="${CLAUDE_PLUGIN_ROOT}" python3 "${CLAUDE_PLUGIN_ROOT}/audit.py"' absent \
+    "the --project= form with --offline is quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project without python is reported"
+# shellcheck disable=SC2016
+proj_case - 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a directory without pyproject.toml is reported"
+# shellcheck disable=SC2016
+proj_case "$project"'\n[tool.uv]\nmanaged = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of an unmanaged project is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --isolated --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--isolated next to --project is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project . python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of the session's directory is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project above the repository is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' absent \
+    "--directory of the skill with a clean environment is quiet"
+# shellcheck disable=SC2016
+proj_case - 'uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "--directory with an active VIRTUAL_ENV possible is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "$PWD" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "--directory of the session's directory is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'UV_NO_PROJECT=1 uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "a UV_ assignment in front of --project is reported"
+# shellcheck disable=SC2016
+proj_case "$project"'\ntool.uv.managed = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "managed = false as a dotted key is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" --python "$PWD/.venv/bin/python" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a --python path next to --directory is reported"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory "${CLAUDE_SKILL_DIR}" --python .. "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a --python directory of dots is no version"
+# shellcheck disable=SC2016
+proj_case - 'env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --directory "${CLAUDE_SKILL_DIR}" "${CLAUDE_SKILL_DIR}/../../audit.py"' present \
+    "a UV_ assignment in front of --directory is reported"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
+    "a hook command with a --python version is quiet"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python \"$PWD/.venv/bin/python\" --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' present \
+    "a hook command with a --python path is reported"
+# shellcheck disable=SC2016
+proj_case - '`"command": "env -u VIRTUAL_ENV -u CONDA_PREFIX UV_PYTHON=.venv uv run --offline --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' present \
+    "a hook command with a UV_ assignment is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'Run `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py` to list, or `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py` again.' absent \
+    "two accepted calls in one sentence are quiet"
+# shellcheck disable=SC2016
+proj_case "$project" 'Never set `UV_PYTHON=x`; instead of `uv run`, use `uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py`.' absent \
+    "other commands named before an accepted call do not matter"
+# shellcheck disable=SC2016
+proj_case "$project" '`"command": "uv run --project \"${CLAUDE_PLUGIN_ROOT}\" python \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
+    "an accepted call in a JSON string is quiet"
+# shellcheck disable=SC2016
+proj_case "${project/3.11/3.10}" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a project that allows Python 3.10 is reported" "" 'start Python scripts with uv'
+# shellcheck disable=SC2016
+proj_case '[project]\nname = "p"\nversion = "0"' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a project without requires-python is reported" "" 'start Python scripts with uv'
+# shellcheck disable=SC2016
+proj_case "$project"'\n[tool.uv]\n"managed" = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "managed = false with a quoted key is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project in a reference named SKILL.md is reported" SKILL.md
+# In a reference the variable stays unset, and DIR becomes /../.. there.
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project in a reference file is reported" r.md
+# Recorded terminal output, shaped like it-maintenance-skill's traefik-update.md.
+proj_case - $'```\nbjoern@kubuntu ~ → uv run <skill-base>/audit.py\nverified\n```' absent \
+    "a line with a host prompt is recorded output"
+proj_case - $'```\n[me@host dir]$ uv run <skill-base>/audit.py\n(venv) me@host:~/x$ uv run <skill-base>/audit.py\nme@host:~/x (main)$ uv run <skill-base>/audit.py\nme@host:/# python3 <skill-base>/audit.py\n```' absent \
+    "the common bash prompts are recorded output"
+proj_case - $'```\nnpm@11 > log; uv run <skill-base>/audit.py\n```' present \
+    "a redirection after a name@version is no prompt"
+proj_case - $'```\n$ uv run <skill-base>/audit.py\n```' present \
+    "a bare dollar prompt is still an instruction"
+proj_case - $'```\nssh me@host uv run <skill-base>/audit.py\n```' present \
+    "a host name inside a command is no prompt"
 # The PowerShell form (skill-repo-skill#526), shaped like retro-skill's workflow.md.
 ps_clean='Remove-Item Env:VIRTUAL_ENV, Env:CONDA_PREFIX -ErrorAction Ignore'
 # shellcheck disable=SC2016

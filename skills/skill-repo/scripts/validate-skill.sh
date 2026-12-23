@@ -346,6 +346,85 @@ def foreign_path(word):
     return re.match(r"\$|PLACEHOLDER", word) is not None
 
 
+# A directory of this repository, named through the variable for the skill or
+# the plugin, or None. Another path may be the session's project.
+def own_dir(word):
+    m = re.fullmatch(r"\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}?((?:/[^/$]+)*)/?", word)
+    base = (skill if m.group(1) == "SKILL_DIR" else repo) if m else None
+    if base is None:
+        return None
+    path, root = (base / m.group(2).lstrip("/")).resolve(), repo.resolve()
+    return path if path.is_dir() and (path == root or root in path.parents) else None
+
+
+# uv run --project DIR python SCRIPT takes the interpreter of the project in
+# DIR, also with an active VIRTUAL_ENV (measured with uv 0.14.0). That needs
+# all of it: without "python" uv runs a script with a PEP 723 block in the
+# .venv it finds from the session's directory, and so it does for every script
+# when DIR has no pyproject.toml, when that file sets managed = false, and with
+# --no-project, --isolated or --active. An option not listed here is reported.
+# Only where Claude Code replaces the variable, in SKILL.md and commands/: unset
+# in a reference, DIR becomes /../.., and uv takes the session's .venv.
+# --python counts as plain with a version; a path can name the .venv.
+PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
+VERSION = re.compile(r"[<>=~! ]*[0-9][<>=~!0-9., *]*")
+
+
+def only_dir(opts, name):
+    """The value of option name when only plain options join it, else ""."""
+    rest, k = [], 0
+    while k < len(opts):
+        o = opts[k]
+        if o == "--python" and VERSION.fullmatch(" ".join(opts[k + 1:k + 2])):
+            k += 1
+        elif o not in PLAIN_OPTS and not (o.startswith("--python=") and VERSION.fullmatch(o[9:])):
+            rest.append(o)
+        k += 1
+    if len(rest) == 2 and rest[0] == name:
+        return rest[1]
+    return rest[0][len(name) + 1:] if len(rest) == 1 and rest[0].startswith(name + "=") else ""
+
+
+def own_project(opts):
+    """The pyproject.toml text of an accepted --project start, else ""."""
+    if skill and doc != skill / "SKILL.md":
+        return ""
+    if opts[-1:] not in (["python"], ["python3"]):
+        return ""
+    path = own_dir(only_dir(opts[:-1], "--project"))
+    toml = path / "pyproject.toml" if path else None
+    if toml is None or not toml.is_file():
+        return ""
+    text = toml.read_text(encoding="utf-8", errors="replace")
+    # A regular expression, since tomllib needs Python 3.11 and this validator
+    # runs on any python3. It also matches a comment, which only reports more.
+    return "" if re.search(r"\bmanaged[\"']?\s*=\s*false\b", text) else text
+
+
+def own_project_call(segment):
+    """Whether the python after segment is the one of an own_project() start
+    whose project asks for Python 3.11 or later, as a script's own block must."""
+    # Only the code span the call stands in; the prose before it may name
+    # other commands. A \" is a quote inside a JSON string.
+    segment = segment.rpartition("`")[2].replace('\\"', '"')
+    m = re.search(r"\buv\s+run\b", segment)
+    if not m or re.search(r"\bUV_\w+=", segment[: m.start()]):
+        return False
+    try:
+        text = own_project([*shlex.split(segment[m.end():]), "python"])
+    except ValueError:
+        return False
+    spec = re.search(r"(?m)^\s*requires-python\s*=\s*[\"']([^\"']*)", text)
+    minor = [int(x) for x in floor.findall(spec.group(1))] if spec else []
+    return bool(minor) and min(minor) >= 11
+
+
+# A line of a recorded terminal session, "user@host ~ → command" or
+# "(venv) [user@host dir]$ command": evidence of a past run, not an
+# instruction. A ">" is no prompt here: "npm@11 > log" redirects.
+HOST_PROMPT = re.compile(r"\s*(?:\(\S+\)\s*)?\[?[\w.-]+@[\w.-]+(?:[: ][^\s\]]*)?\]?(?:\s*\([^)]*\))?\s*[$#%→❯➜]\s")
+
+
 def first_step(cmd):
     _, words, subs = cmd
     k = len(words) - len(skip_keywords(words))
@@ -418,13 +497,17 @@ def check(cmds, raw, nested=False, outer=None):
             py = any(o == "--python" and opts[k + 1:k + 2] and opts[k + 1] in PYREF for k, o in enumerate(opts)) or any(
                 o in {"--python=" + p for p in PYREF} for o in opts
             )
-            # Inside a quoted command line the hook form is fine too: it is
-            # what a hook in settings.json or hooks.json runs.
-            # Its --directory must name the plugin root, never the project.
-            dirs = [opts[k + 1] for k, o in enumerate(opts[:-1]) if o == "--directory"]
-            dirs += [o.split("=", 1)[1] for o in opts if o.startswith("--directory=")]
-            hook = nested and any("CLAUDE_PLUGIN_ROOT" in d for d in dirs)
-            if not (unset == CLEAN and (hook or (py and chained(cmds, idx, outer)))):
+            # --directory moves uv out of the session's directory; it must
+            # name a directory of the skill or plugin, never the project.
+            # Inside a quoted command line, as in a hook's "command", the
+            # plugin root counts also in an example for another plugin.
+            # A UV_... assignment in front can do what the options above do
+            # (UV_NO_PROJECT, UV_PROJECT, UV_PYTHON), so it ends both forms.
+            uv_env = any(re.match(r"UV_\w+=", w) for w in words[: len(words) - len(rest)])
+            root = only_dir(opts, "--directory")
+            away = not uv_env and bool(own_dir(root) or (nested and "CLAUDE_PLUGIN_ROOT" in root))
+            own = not uv_env and own_project(opts)
+            if not (own or (unset == CLEAN and (away or (py and chained(cmds, idx, outer))))):
                 yield "AGENTUV", " ".join(rest)
         # Started by its path, a script runs its "uv run --script" shebang in
         # the session's directory. Outside a fenced block (inline code, a
@@ -647,6 +730,7 @@ for doc in map(Path, sys.argv[3:]):
         first, buf = None, ""
     if buf:
         logical.append((first, buf))
+    logical = [(n, line) for n, line in logical if not HOST_PROMPT.match(line)]
     for n, line in logical:
         for m in call.finditer(line):
             if m.group("name") not in shipped:
@@ -659,6 +743,8 @@ for doc in map(Path, sys.argv[3:]):
             # `uv run python …` without --python is not.
             segment = re.split(r"[;&|]", line[: m.start()])[-1]
             if re.search(r"\buv run\b", segment) and re.search(r"--python\b", segment):
+                continue
+            if own_project_call(segment):
                 continue
             # `\"` is a quote escaped inside a JSON string (hooks.json).
             shown = m.group(0).replace('\\"', "").replace('"', "")
@@ -706,8 +792,8 @@ py_floor_report() {
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
-            "AGENTUV "*) warning "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
-            "AGENTDIRECT "*) warning "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTDIRECT "*) error "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"
@@ -816,10 +902,10 @@ validate_skill_md() {
             fi
             # A Bash(uv run ...) grant starts the plain form without a prompt, and
             # the plain form can execute a .venv interpreter from the project
-            # (skill-repo-skill#518). A warning until the fleet is moved.
+            # (skill-repo-skill#518).
             # Bash(uv:*) and Bash(uv *) grant uv run too.
             if [[ -n "$at_tokens" ]] && grep -qE '^Bash\(uv(:|[[:space:]]*\*|[[:space:]]+run([[:space:]:)]|$))' <<<"$at_tokens"; then
-                warning "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
+                error "$rel allowed-tools grants 'uv run', which starts a script in the session's directory without a prompt, where uv can execute a .venv interpreter from the project - drop the grant and start the scripts in the two-step form; see repository-quality-rules.md, section \"Python-Skripte\""
             fi
         fi
 
