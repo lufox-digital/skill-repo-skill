@@ -386,21 +386,24 @@ def only_dir(opts, name):
 
 
 def own_project(opts):
-    if skill and doc.name != "SKILL.md":
-        return False
+    """The pyproject.toml text of an accepted --project start, else ""."""
+    if skill and doc != skill / "SKILL.md":
+        return ""
     if opts[-1:] not in (["python"], ["python3"]):
-        return False
+        return ""
     path = own_dir(only_dir(opts[:-1], "--project"))
     toml = path / "pyproject.toml" if path else None
     if toml is None or not toml.is_file():
-        return False
+        return ""
+    text = toml.read_text(encoding="utf-8", errors="replace")
     # A regular expression, since tomllib needs Python 3.11 and this validator
     # runs on any python3. It also matches a comment, which only reports more.
-    return not re.search(r"\bmanaged\s*=\s*false\b", toml.read_text(encoding="utf-8", errors="replace"))
+    return "" if re.search(r"\bmanaged[\"']?\s*=\s*false\b", text) else text
 
 
 def own_project_call(segment):
-    """Whether the python after segment is the one of an own_project() start."""
+    """Whether the python after segment is the one of an own_project() start
+    whose project asks for Python 3.11 or later, as a script's own block must."""
     # Only the code span the call stands in; the prose before it may name
     # other commands. A \" is a quote inside a JSON string.
     segment = segment.rpartition("`")[2].replace('\\"', '"')
@@ -408,9 +411,12 @@ def own_project_call(segment):
     if not m or re.search(r"\bUV_\w+=", segment[: m.start()]):
         return False
     try:
-        return own_project([*shlex.split(segment[m.end():]), "python"])
+        text = own_project([*shlex.split(segment[m.end():]), "python"])
     except ValueError:
         return False
+    spec = re.search(r"(?m)^\s*requires-python\s*=\s*[\"']([^\"']*)", text)
+    minor = [int(x) for x in floor.findall(spec.group(1))] if spec else []
+    return bool(minor) and min(minor) >= 11
 
 
 # A line of a recorded terminal session, "user@host ~ → command" or

@@ -934,7 +934,7 @@ py_case 755 "$good_head" 'PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find
     "the two-step form of another skill's script is quiet"
 # uv run --project DIR python SCRIPT uses the project of DIR (measured with uv
 # 0.14.0); the line is the one of coding_agent_cli_toolset's cli-tools skill.
-# proj_case <pyproject content|-> <line> <present|absent> <label> [reference file]
+# proj_case <pyproject content|-> <line> <present|absent> <label> [reference file] [pattern]
 proj_case() {
     local toml="$1" line="$2" want="$3" label="$4" dir out pat got=absent
     dir="$(mktemp -d)"; mkdir -p "$dir/skills/d"
@@ -951,13 +951,13 @@ proj_case() {
     rm -rf "$dir"
     grep -qF 'Validation Summary' <<<"$out" || got=aborted
     # An accepted line must be free of every finding of the Python checks.
-    if [[ "$want" == present ]]; then pat='starts uv in the session'; else pat='SKILL.md:[0-9]+: '; fi
-    if grep -qE "$pat" <<<"$out"; then got=present; fi
+    if [[ "$want" == present ]]; then pat="${6:-starts uv in the session}"; else pat='SKILL.md:[0-9]+: '; fi
+    if [[ "$got" != aborted ]] && grep -qE "$pat" <<<"$out"; then got=present; fi
     if [[ "$got" == "$want" ]]; then ((PASS++)); else
         echo "  FAIL [uv-project] $label: expected $want, got $got"; ((FAIL++)); fi
     return 0
 }
-project='[project]\nname = "p"\nversion = "0"'
+project='[project]\nname = "p"\nversion = "0"\nrequires-python = ">=3.11"'
 # shellcheck disable=SC2016
 proj_case "$project" '`uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py`,' absent \
     "uv run --project of the plugin with python is quiet"
@@ -1024,6 +1024,18 @@ proj_case "$project" 'Never set `UV_PYTHON=x`; instead of `uv run`, use `uv run 
 # shellcheck disable=SC2016
 proj_case "$project" '`"command": "uv run --project \"${CLAUDE_PLUGIN_ROOT}\" python \"${CLAUDE_PLUGIN_ROOT}/audit.py\""`' absent \
     "an accepted call in a JSON string is quiet"
+# shellcheck disable=SC2016
+proj_case "${project/3.11/3.10}" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a project that allows Python 3.10 is reported" "" 'start Python scripts with uv'
+# shellcheck disable=SC2016
+proj_case '[project]\nname = "p"\nversion = "0"' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project of a project without requires-python is reported" "" 'start Python scripts with uv'
+# shellcheck disable=SC2016
+proj_case "$project"'\n[tool.uv]\n"managed" = false' 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "managed = false with a quoted key is reported"
+# shellcheck disable=SC2016
+proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
+    "--project in a reference named SKILL.md is reported" SKILL.md
 # In a reference the variable stays unset, and DIR becomes /../.. there.
 # shellcheck disable=SC2016
 proj_case "$project" 'uv run --project ${CLAUDE_SKILL_DIR}/../.. python ${CLAUDE_SKILL_DIR}/../../audit.py' present \
