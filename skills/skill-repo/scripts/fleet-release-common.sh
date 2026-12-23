@@ -273,6 +273,8 @@ fr_lock() { # PHASE — one sweep per workdir; stale locks (dead PID) are taken 
         if [[ -n "$pid" ]] && kill -0 "$pid" 2> /dev/null; then
             fr_die "workdir locked by running pid $pid ($lock) — a second sweep on the same workdir would interleave logs and state"
         fi
+        # The owner can have ended and another caller come in since the PID was read.
+        [[ "$(cat "$lock/pid" 2> /dev/null || echo "")" == "$pid" ]] || { fr_lock "$1"; return; }
         fr_note "taking over stale lock (pid ${pid:-unknown} is gone)"
         echo "$$" > "$lock/pid"
     fi
