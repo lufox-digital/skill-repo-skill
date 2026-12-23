@@ -1489,15 +1489,16 @@ if [[ -f "$REPO_DIR/.gitlab-ci.yml" ]]; then
     # would accept `# claude-code-skill component removed`.
     if grep -qE '^[^#]*component:[^#]*claude-code-skill' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: the claude-code-skill CI component creates the Release from the tag pipeline"
-    # The @ keeps out release/tag-aliases, which creates no Release.
+    # The same project ships release/tag-aliases, which creates no Release.
     elif grep -qE '^[^#]*component:[^#]*/ci-components/release/release@' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: the release CI component creates the Release from the tag pipeline"
     # A job's `release:` keyword requires tag_name; a job that is only named
-    # "release" has none and creates no Release.
-    elif grep -qE '^[^#]*[[:space:]{]tag_name:[[:space:]]*[^[:space:]#]' "$REPO_DIR/.gitlab-ci.yml"; then
+    # "release" has none, and a tag_name alone is a variable or an input.
+    elif grep -qE '^[[:space:]]+release:' "$REPO_DIR/.gitlab-ci.yml" \
+        && grep -qE '^[^#]*[[:space:]{]tag_name:[[:space:]]*[^[:space:]#]' "$REPO_DIR/.gitlab-ci.yml"; then
         success "release path: a job in .gitlab-ci.yml creates the Release from the tag pipeline"
     else
-        error ".gitlab-ci.yml does not include the claude-code-skill CI component, the release CI component or a job with release:tag_name — nothing creates a Release when a tag is pushed"
+        error ".gitlab-ci.yml does not include the claude-code-skill CI component, the release CI component or a job with release:tag_name — no known way creates a Release when a tag is pushed"
     fi
 elif [[ -f "$REPO_DIR/.github/workflows/release.yml" ]]; then
     success "release.yml exists"
