@@ -554,6 +554,30 @@ release_case gitlab_no_component 'stages: [test]\n' no expect-present \
 # The name in a comment is not an include: nothing would create the Release.
 release_case gitlab_comment_only '# claude-code-skill component removed\nstages: [test]\n' no expect-present \
     "does not include the claude-code-skill CI component" "a comment naming the component is not an include"
+# Copied from coding-ai/lufox-branding-skill: the release component alone.
+# shellcheck disable=SC2016  # literal YAML fixture
+RELEASE_COMPONENT='stages: [build, release]\ninclude:\n  - component: $CI_SERVER_FQDN/ci-components/release/release@v1\n'
+release_case gitlab_release_component "$RELEASE_COMPONENT" no expect-present \
+    "release path: the release CI component creates the Release" "the release component is a release path"
+release_case gitlab_release_component_no_error "$RELEASE_COMPONENT" no expect-absent \
+    "nothing creates a Release" "and raises no error"
+release_case gitlab_release_comment '# component: x/ci-components/release/release@v1\nstages: [test]\n' no expect-present \
+    "nothing creates a Release" "the release component in a comment is not an include"
+# The same project ships a component that only moves the alias tags.
+release_case gitlab_tag_aliases 'include:\n  - component: x/ci-components/release/tag-aliases@v1\n' no expect-present \
+    "nothing creates a Release" "the tag-aliases component creates no Release"
+# Copied from coding-ai/incident-response-skill: a release job of its own.
+# shellcheck disable=SC2016  # literal YAML fixture
+RELEASE_JOB='release:\n  stage: release\n  script:\n    - echo "Releasing"\n  release:\n    name: "$PLUGIN_NAME $CI_COMMIT_TAG"\n    tag_name: "$CI_COMMIT_TAG"\n'
+release_case gitlab_release_job "$RELEASE_JOB" no expect-present \
+    "release path: a job in .gitlab-ci.yml creates the Release" "a job with release:tag_name is a release path"
+release_case gitlab_release_job_no_error "$RELEASE_JOB" no expect-absent \
+    "nothing creates a Release" "and raises no error"
+release_case gitlab_release_job_comment 'release:\n  script: [echo]\n  #   tag_name: "x"\n' no expect-present \
+    "nothing creates a Release" "a tag_name in a comment is not a release job"
+# A job named release without the release keyword creates nothing.
+release_case gitlab_release_job_name 'release:\n  stage: release\n  script: [echo]\n' no expect-present \
+    "nothing creates a Release" "a job that is only named release is not a release path"
 release_case github_missing - no expect-present \
     "release.yml not found" "a GitHub repo without release.yml is still an error"
 release_case github_present - yes expect-present \
