@@ -259,11 +259,17 @@ fr_preflight() { # PHASE TOOL...
 }
 
 fr_lock() { # PHASE — one sweep per workdir; stale locks (dead PID) are taken over
-    local lock="$FR_WORKDIR/.lock" pid
-    if mkdir "$lock" 2> /dev/null; then
-        echo "$$" > "$lock/pid"
-    else
+    local lock="$FR_WORKDIR/.lock" pid="" got=""
+    # The PID file is the lock: with noclobber the shell creates it with O_EXCL.
+    # Not mkdir: the one of uutils coreutils (0.10.0) can succeed for two callers.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        mkdir -p "$lock"
+        if (set -C; echo "$$" > "$lock/pid") 2> /dev/null; then got=1; break; fi
         pid=$(cat "$lock/pid" 2> /dev/null || echo "")
+        [[ -z "$pid" ]] || break
+        sleep 0.1 # created, but its owner has not written the PID yet
+    done
+    if [[ -z "$got" ]]; then
         if [[ -n "$pid" ]] && kill -0 "$pid" 2> /dev/null; then
             fr_die "workdir locked by running pid $pid ($lock) — a second sweep on the same workdir would interleave logs and state"
         fi

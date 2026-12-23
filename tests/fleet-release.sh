@@ -1574,6 +1574,46 @@ out=$( (trap - EXIT; PATH="$nouv_bin:$uv_bin"; fr_preflight survey gh) 2>&1 ) &&
 check "preflight survey with uv passes (control)" "0" "$rc"
 [[ "$rc" -eq 0 ]] || printf '       %s\n' "$out"
 
+# --- One sweep per workdir ----------------------------------------------------
+# lock_callers <workdir> starts two callers at once and prints how many got the
+# lock and how many were told that it is taken. A winner holds it until both
+# have answered. The mkdir on PATH reports success for an existing directory,
+# as the one of uutils coreutils (0.10.0) can do for two callers.
+mkdir -p "$WORK/lock-bin"
+printf '#!/bin/sh\n"%s" "$@" 2>/dev/null\nexit 0\n' "$(command -v mkdir)" > "$WORK/lock-bin/mkdir"
+chmod 755 "$WORK/lock-bin/mkdir"
+# shellcheck disable=SC2016  # expanded by the inner bash
+LOCK_CALLER='PATH="$4:$PATH"; source "$1"; FR_WORKDIR="$2"
+    fr_lock test > "$2/out.$3" 2>&1 && echo won >> "$2/out.$3"
+    : > "$2/done.$3"
+    for _ in $(seq 1 100); do [[ -e "$2/done.1" && -e "$2/done.2" ]] && break; sleep 0.05; done'
+lock_callers() {
+    local dir="$1" n
+    for n in 1 2; do
+        bash -c "trap ': > \"$dir/done.$n\"' EXIT; $LOCK_CALLER" \
+            _ "$SCRIPTS/fleet-release-common.sh" "$dir" "$n" "$WORK/lock-bin" &
+    done
+    wait
+    echo "won=$(cat "$dir"/out.* | grep -c '^won$') refused=$(cat "$dir"/out.* | grep -c 'workdir locked by running pid')"
+}
+lock_results=""
+for n in 1 2 3 4 5 6 7 8 9 10; do
+    mkdir -p "$WORK/lock-$n"
+    lock_results+="$(lock_callers "$WORK/lock-$n")"$'\n'
+done
+check "lock: of two simultaneous callers exactly one gets it" "won=1 refused=1" \
+    "$(sort -u <<<"${lock_results%$'\n'}")"
+check "lock: it is gone after the sweep" "no" "$([[ -e "$WORK/lock-1/.lock" ]] && echo yes || echo no)"
+# A dead PID, and a directory whose owner died before it wrote one.
+sleep 0 & dead_pid=$!; wait "$dead_pid"
+for stale in "$dead_pid" ""; do
+    mkdir -p "$WORK/lock-stale/.lock"
+    printf '%s' "$stale" > "$WORK/lock-stale/.lock/pid"
+    out=$( (FR_WORKDIR="$WORK/lock-stale"; fr_lock test; cat "$WORK/lock-stale/.lock/pid") 2>&1 ) && rc=0 || rc=$?
+    check "lock: a stale one (pid '${stale:+dead}') is taken over" "0 1 $$" \
+        "$rc $(grep -c 'taking over stale lock' <<<"$out") $(tail -1 <<<"$out")"
+done
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "All fleet-release tests passed"
