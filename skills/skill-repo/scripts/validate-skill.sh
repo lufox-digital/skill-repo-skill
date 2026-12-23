@@ -62,6 +62,43 @@ for f in "$REPO_DIR"/skills/*/SKILL.md; do
     fi
 done
 
+# --- Markdown files an agent reads besides SKILL.md ---
+# Directories of the plugin root whose files a skill names through
+# ${CLAUDE_PLUGIN_ROOT}, and agents/, whose files are agent prompts. docs/ is for
+# people and stays out.
+PLUGIN_DOC_DIRS=(agents assets reference references workflows)
+
+# agent_docs <path>... prints the Markdown files at and below the paths, NUL-separated
+# and sorted. A symlink counts when it resolves to a regular file.
+agent_docs() {
+    local f
+    (( $# > 0 )) || return 0
+    find "$@" -name node_modules -prune -o -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null \
+        | sort -z | while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then printf '%s\0' "$f"; fi; done
+}
+
+# skill_docs <skill-dir> prints the same for the files an agent reads while it runs
+# the skill, without SKILL.md. The skill can keep them under any name (references/,
+# reference/, workflows/, assets/, agent-briefs/). evals/ and tests/ hold prompts and
+# fixtures, templates/ the files of another repository. AGENTS.md, CLAUDE.md, README.md
+# and CHANGELOG.md next to SKILL.md address whoever develops the skill.
+skill_docs() {
+    local p
+    local -a paths=()
+    # The root of a repository also holds docs/ and the changelog.
+    if [[ "$1" -ef "$REPO_DIR" ]]; then
+        agent_docs "${PLUGIN_DOC_DIRS[@]/#/$1/}"
+        return 0
+    fi
+    for p in "$1"/*; do
+        case "${p##*/}" in
+            SKILL.md | AGENTS.md | CLAUDE.md | README.md | CHANGELOG.md | evals | tests | templates) ;;
+            *) paths+=("$p") ;;
+        esac
+    done
+    agent_docs ${paths[@]+"${paths[@]}"}
+}
+
 # --- Python floor: 3.11 through uv ---
 # `python3` names whatever interpreter the host has first on PATH; on macOS
 # with the Command Line Tools that is 3.9, and a script using
@@ -1076,17 +1113,13 @@ PYEOF
     fi
 
     # --- Python floor: 3.11 through uv ---------------------------------------
-    # See py_floor_scan above. SKILL.md and references/ are this skill's docs,
+    # See py_floor_scan above. SKILL.md and skill_docs are this skill's docs,
     # checked also without a scripts/ of its own (they may start root scripts);
-    # commands/*.md and hooks/hooks.json are checked once at repository level.
+    # commands/*.md, hooks/hooks.json and the plugin's own agent files are checked
+    # once at repository level.
     if [[ -n "$skill_dir" ]]; then
         local -a py_docs=("$skill_dir/SKILL.md")
-        # Subdirectories of references/ included, and workflows/: a skill can
-        # sort its references by topic or keep runbooks, and the agent reads
-        # those files the same way. A symlink counts when it resolves to a
-        # regular file.
-        while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then py_docs+=("$f"); fi; done \
-            < <(find "$skill_dir/references" "$skill_dir/workflows" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+        while IFS= read -r -d '' f; do py_docs+=("$f"); done < <(skill_docs "$skill_dir")
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
         # Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
         # frontmatter Bash rules, not in a file the agent reads later, and the
@@ -1352,6 +1385,10 @@ py_repo_docs=()
 for f in "$REPO_DIR"/commands/*.md "$REPO_DIR"/hooks/hooks.json; do
     [[ -f "$f" ]] && py_repo_docs+=("$f")
 done
+# A root SKILL.md is the skill of that directory: its files are already checked.
+if [[ ! -f "$REPO_DIR/SKILL.md" ]]; then
+    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(agent_docs "${PLUGIN_DOC_DIRS[@]/#/$REPO_DIR/}")
+fi
 py_floor_report "$(py_floor_scan "$REPO_DIR" "" ${py_repo_docs[@]+"${py_repo_docs[@]}"})"
 
 # --- Shebang without the committed executable bit ---

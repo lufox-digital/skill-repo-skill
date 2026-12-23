@@ -858,6 +858,36 @@ if grep -F 'ERROR:' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'sta
     echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
 if ! grep -qF 'workflows/w.md:4' <<<"$other_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a .py under tests/ is not a shipped script"; ((FAIL++)); fi
+# An agent reads Markdown under any name in the skill, and the plugin's own files.
+# agent_doc_case <path> <present|absent> <label>
+agent_doc_case() {
+    local rel="$1" want="$2" label="$3" hits
+    mkdir -p "$(dirname "$other_dir/$rel")"
+    # shellcheck disable=SC2016
+    printf '# D\n\nuv run ${CLAUDE_PLUGIN_ROOT}/skills/d/core/search.py query\n' > "$other_dir/$rel"
+    hits="$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF " $rel:3: ")"
+    rm "$other_dir/$rel"
+    if [[ "$want" == present && "$hits" == 1 || "$want" == absent && "$hits" == 0 ]]; then ((PASS++)); else
+        echo "  FAIL [python-floor] $label: $hits finding(s)"; ((FAIL++)); fi
+}
+agent_doc_case skills/d/assets/jobs/create.md present "a uv run in assets/ of a skill is an error"
+agent_doc_case skills/d/reference/targets/jira.md present "a uv run in reference/ of a skill is an error"
+agent_doc_case skills/d/agent-briefs/maker.md present "a uv run in another directory of a skill is an error"
+agent_doc_case skills/d/notes.md present "a uv run in a file next to SKILL.md is an error"
+agent_doc_case skills/d/references/README.md present "a README.md below references/ is read"
+agent_doc_case skills/d/references/templates/t.md present "a templates/ directory below references/ is read"
+agent_doc_case assets/blocks/assess.md present "a uv run in assets/ of the plugin is an error, reported once"
+agent_doc_case references/history.md present "a uv run in references/ of the plugin is an error"
+agent_doc_case agents/browser.md present "a uv run in an agent prompt is an error"
+agent_doc_case skills/d/AGENTS.md absent "the AGENTS.md of a skill directory is for its developers"
+agent_doc_case skills/d/templates/t.md absent "templates/ of a skill is not read"
+agent_doc_case skills/d/evals/e.md absent "evals/ of a skill is not read"
+agent_doc_case docs/guide.md absent "docs/ of the repository is for people"
+# In a repository whose root is the skill, its files are reported once, docs/ not at all.
+mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
+agent_doc_case assets/a.md present "a root skill reports its assets/ once"
+agent_doc_case docs/guide.md absent "a root skill does not take in docs/"
+mv "$other_dir/SKILL.md" "$other_dir/skills/d/SKILL.md"
 # A direct start is an error as well.
 # shellcheck disable=SC2016
 printf '# W\n\n"${CLAUDE_SKILL_DIR}/core/search.py" query\n' > "$other_dir/skills/d/workflows/w.md"
