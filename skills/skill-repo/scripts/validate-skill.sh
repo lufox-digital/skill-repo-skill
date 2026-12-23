@@ -82,7 +82,8 @@ agent_docs() {
 # plugin_docs prints the same for the PLUGIN_DOC_DIRS of the repository.
 plugin_docs() {
     local d
-    for d in "${PLUGIN_DOC_DIRS[@]}"; do agent_docs "$REPO_DIR/$d"; done
+    # A symlink points to files that are read at their own place.
+    for d in "${PLUGIN_DOC_DIRS[@]}"; do [[ -L "$REPO_DIR/$d" ]] || agent_docs "$REPO_DIR/$d"; done
 }
 
 # skill_docs <skill-dir> prints the same for the files an agent reads while it runs
@@ -173,10 +174,13 @@ placeholder_note_report() {
 py_floor_scan() {
     # The documents go through a descriptor: as arguments, a long list exceeds
     # the limit of the system. A scan that did not finish is a finding (FAILED).
-    python3 - "$1" "$2" 3< <(shift 2; (( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED"
+    python3 - "$1" "$2" 3< <(shift 2; (( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED python3 did not run the check"
 import os, re, shlex, sys
 from pathlib import Path
 
+# One line for the report instead of a traceback, and exit 0: the line is the result.
+sys.excepthook = lambda kind, exc, tb: (
+    print("FAILED", kind.__name__ + ":", ascii(str(exc)), flush=True), os._exit(0))
 with open(3, "rb") as fh:
     docs = [Path(os.fsdecode(p)) for p in fh.read().split(b"\0") if p]
 
@@ -285,7 +289,8 @@ if not skill and hooks.is_file():
 
     try:
         config = json.loads(hooks.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        print("FAILED hooks/hooks.json:", ascii(str(exc)))
         config = {}
     for groups in (config.get("hooks") or {}).values() if isinstance(config, dict) else ():
         for group in groups if isinstance(groups, list) else ():
@@ -871,7 +876,7 @@ py_floor_report() {
     local line
     while IFS= read -r line; do
         case "$line" in
-            FAILED) error "the check of the documented Python starts did not finish, so its findings are missing or incomplete; run the validator with a working python3" ;;
+            "FAILED "*) error "${line#FAILED } - the check of the documented Python starts did not finish, so its findings are missing or incomplete" ;;
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;

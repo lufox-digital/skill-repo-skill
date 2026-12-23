@@ -194,7 +194,7 @@ Ein Diagnose-Skript, das fehlende Abhängigkeiten melden soll, deklariert keine,
 Die Prüfung der Python-Starts liest diese Markdown-Dateien:
 
 - in einem Skill-Ordner `skills/<name>/` jede, gleich wie der Unterordner heißt, außer `evals/`, `tests/` und `templates/` sowie `AGENTS.md`, `CLAUDE.md`, `README.md` und `CHANGELOG.md` direkt neben der `SKILL.md`, die sich an Entwickler richten; nicht gelesen werden auch versteckte Ordner direkt im Skill-Ordner, `node_modules/` und Ordner, die ein Symlink einbindet,
-- im Repo-Root `commands/*.md` und die Ordner `agents/`, `assets/`, `reference/`, `references/` und `workflows/`. `docs/` richtet sich an Menschen und bleibt außen vor. Liegt die `SKILL.md` selbst im Repo-Root, gelten für sie dieselben Ordner.
+- im Repo-Root `commands/*.md` und die Ordner `agents/`, `assets/`, `reference/`, `references/` und `workflows/`. `docs/` richtet sich an Menschen und bleibt außen vor. Ist einer dieser Ordner ein Symlink, liest die Prüfung ihn hier nicht. Liegt die `SKILL.md` selbst im Repo-Root, gelten für sie dieselben Ordner.
 
 Ebenfalls als Fehler meldet sie in diesen Dateien:
 

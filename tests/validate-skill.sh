@@ -886,6 +886,7 @@ agent_doc_case skills/d/CLAUDE.md absent "the CLAUDE.md of a skill directory is 
 agent_doc_case skills/d/README.md absent "the README.md of a skill directory is for its developers"
 agent_doc_case skills/d/CHANGELOG.md absent "the CHANGELOG.md of a skill directory is not read"
 agent_doc_case skills/d/tests/t.md absent "tests/ of a skill is not read"
+agent_doc_case skills/d/.hidden/h.md absent "a hidden directory of a skill is not read"
 agent_doc_case skills/d/scripts/node_modules/p/n.md absent "node_modules/ is not read"
 agent_doc_case skills/d/templates/t.md absent "templates/ of a skill is not read"
 agent_doc_case skills/d/evals/e.md absent "evals/ of a skill is not read"
@@ -920,6 +921,22 @@ broken_out="$(PATH="$other_dir/bin:$PATH" run_validator fallback "$other_dir")"
 if grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish' | grep -qx 2; then ((PASS++)); else
     echo "  FAIL [python-floor] a scan that breaks off is an error for the skill and the repository"; ((FAIL++)); fi
 rm -r "${other_dir:?}/bin"
+# So is a hooks.json that is no JSON, or JSON of another shape.
+mkdir -p "$other_dir/hooks"
+for broken_json in '{|hooks/hooks.json: ' '{"hooks": [1]}|AttributeError: '; do
+    printf '%s' "${broken_json%|*}" > "$other_dir/hooks/hooks.json"
+    broken_out="$(run_validator fallback "$other_dir")"
+    if grep -qE "ERROR:.* ${broken_json#*|}.* did not finish" <<<"$broken_out"; then ((PASS++)); else
+        echo "  FAIL [python-floor] an input that the scan cannot read is an error with its reason: ${broken_json%|*}"; ((FAIL++)); fi
+done
+rm -r "${other_dir:?}/hooks"
+# A linked directory at the plugin root is read at its own place only.
+mkdir -p "$other_dir/skills/d/assets"; ln -s skills/d/assets "$other_dir/assets"
+# shellcheck disable=SC2016
+printf '# D\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\n' > "$other_dir/skills/d/assets/a.md"
+if [[ "$(grep -F 'ERROR:' <<<"$(run_validator fallback "$other_dir")" | grep -cF 'assets/a.md:3: ')" == 1 ]]; then ((PASS++)); else
+    echo "  FAIL [python-floor] a linked assets/ at the plugin root is reported once"; ((FAIL++)); fi
+rm "$other_dir/assets"; rm -r "${other_dir:?}/skills/d/assets"
 # In a repository whose root is the skill, its files are reported once, docs/ not at all.
 mv "$other_dir/skills/d/SKILL.md" "$other_dir/SKILL.md"
 agent_doc_case assets/a.md present "a root skill reports its assets/ once"
