@@ -62,6 +62,120 @@ for f in "$REPO_DIR"/skills/*/SKILL.md; do
     fi
 done
 
+# --- Markdown files an agent reads besides SKILL.md ---
+# Directories of the plugin root whose files a skill names through
+# ${CLAUDE_PLUGIN_ROOT}, and agents/, whose files are agent prompts. docs/ is for
+# people and stays out.
+PLUGIN_DOC_DIRS=(agents assets reference references workflows)
+
+# agent_docs <skill-dir|""> prints the Markdown files an agent reads for one owner,
+# NUL-separated: while it runs the skill, or in the PLUGIN_DOC_DIRS for "". SKILL.md
+# is not among them. A skill can keep its files under any name (references/,
+# reference/, workflows/, assets/, agent-briefs/). evals/ and tests/ hold prompts and
+# fixtures, templates/ the files of another repository. AGENTS.md, CLAUDE.md, README.md
+# and CHANGELOG.md next to SKILL.md address whoever develops the skill. The root of a
+# repository also holds docs/ and the changelog, so a skill there has the
+# PLUGIN_DOC_DIRS as well.
+#
+# A linked file or directory is followed. A file that an owner has at its own place,
+# or that an earlier link has shown, is not printed again. A link that leads nowhere
+# or to a directory outside the repository or above it is printed itself, and so is the
+# owner when the search breaks off: py_floor_scan reports every entry that is no file.
+agent_docs() {
+    local f
+    local -a owners=()
+    for f in ${SKILL_FILES[@]+"${SKILL_FILES[@]}"}; do owners+=("$(dirname "$f")"); done
+    python3 - "$REPO_DIR" "$1" "${PLUGIN_DOC_DIRS[*]}" ${owners[@]+"${owners[@]}"} <<'PYEOF' 2>/dev/null || printf '%s\0' "${1:-$REPO_DIR}"
+import os, sys
+
+repo, wanted, root_dirs, *owners = sys.argv[1:]
+real_repo = os.path.realpath(repo)
+SKIP = {"SKILL.md", "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", "evals", "tests", "templates"}
+
+
+def starts(owner):
+    if not owner or os.path.samefile(owner, repo):
+        return [p for p in (os.path.join(owner or repo, d) for d in root_dirs.split()) if os.path.lexists(p)]
+    return [os.path.join(owner, n) for n in sorted(os.listdir(owner)) if n not in SKIP and n[0] != "."]
+
+
+def walk(path, links, visited):
+    """The Markdown files at and below path; with links also through links, and the bad links."""
+    link, name = os.path.islink(path), os.path.basename(path)
+    if link and not links or name in ("node_modules", ".git"):
+        return
+    if os.path.isdir(path):
+        real = os.path.realpath(path)
+        here = os.path.realpath(os.path.dirname(path))
+        if link and (os.path.commonpath([real, real_repo]) != real_repo or os.path.commonpath([real, here]) == real):
+            yield path
+        elif real not in visited:
+            visited.add(real)
+            # Behind a link a whole skill can appear, with the same exceptions. Its
+            # SKILL.md counts: no other owner shows it when it lies outside skills/.
+            skill = links and os.path.isfile(os.path.join(path, "SKILL.md"))
+            for entry in sorted(n for n in os.listdir(path) if n == "SKILL.md" or not skill or n not in SKIP and n[0] != "."):
+                yield from walk(os.path.join(path, entry), links, visited)
+    elif name.endswith(".md") or link and not os.path.exists(path):
+        yield path
+
+
+owners += [] if any(os.path.samefile(o, repo) for o in owners) else [""]
+if wanted not in owners:
+    sys.exit(1)
+own = {o: [f for s in starts(o) for f in walk(s, False, set())] for o in owners}
+shown = {os.path.realpath(f) for files in own.values() for f in files}
+shown |= {os.path.realpath(os.path.join(o, "SKILL.md")) for o in owners if o}
+for owner in owners:
+    linked = []
+    for f in (f for s in starts(owner) for f in walk(s, True, set())):
+        key = os.path.realpath(f) if os.path.isfile(f) else f
+        if key not in shown:
+            shown.add(key)
+            linked.append(f)
+    if owner == wanted:
+        sys.stdout.write("".join(f + "\0" for f in sorted(own[owner] + linked)))
+PYEOF
+}
+
+# --- Placeholder note ---
+# placeholder_note_report reads a NUL-separated file list and warns about files without the note.
+# Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
+# frontmatter Bash rules, not in a file the agent reads later, and the
+# Bash tool does not export it. A file that
+# uses the placeholder says so before the first use. The note is
+# recognised by the words Claude Code prints with the path, so it can be
+# in any language, and they may wrap onto the next line. In a code block
+# they are an example. The bare placeholder in inline code
+# and an allowed-tools rule are mentions, not uses. A warning: the
+# references of the fleet do not carry the note yet. A template named
+# SKILL.md becomes a skill, where the placeholder is replaced.
+# LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
+placeholder_note_report() {
+    local f placeholder_line
+    while IFS= read -r -d '' f; do
+        [[ -f "$f" && "${f##*/}" != SKILL.md ]] || continue
+        placeholder_line=$(LC_ALL=C awk '
+            {
+                text = $0
+                sub(/[[:space:]]+$/, "", text)
+                gsub(/^[[:space:]>*-]+/, "", text)
+                if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
+                if (!fenced) {
+                    if (index(prev " " text, "Base directory for this skill")) exit
+                    prev = text
+                }
+                gsub(/Bash\([^)]*\)/, "", text)
+                gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
+                if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
+            }
+        ' "$f") || continue
+        if [[ -n "$placeholder_line" ]]; then
+            warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block (in agents/*.md write \${CLAUDE_PLUGIN_ROOT}/skills/<name> instead)"
+        fi
+    done
+}
+
 # --- Python floor: 3.11 through uv ---
 # `python3` names whatever interpreter the host has first on PATH; on macOS
 # with the Command Line Tools that is 3.9, and a script using
@@ -90,14 +204,22 @@ done
 # py_floor_scan <repo-dir> <skill-dir|""> <doc>... prints one line per finding,
 # `HEADER <path>: <spec>`, `SHEBANG <path>` or `CALL <path>:<line>: <call>`,
 # paths relative to the repository. With a skill dir it checks that skill's
-# scripts/; without one (the repository-level run over commands/*.md and
-# hooks/hooks.json) it checks the root scripts/ and hooks/ files that
+# scripts/; without one (the repository-level run over commands/*.md,
+# hooks/hooks.json and agent_docs) it checks the root scripts/ and hooks/ files that
 # hooks.json names, since a hook starts them on every matching tool call.
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
-    python3 - "$@" <<'PYEOF' 2>/dev/null || true
+    # The documents go through a descriptor: as arguments, a long list exceeds
+    # the limit of the system. A scan that did not finish is a finding (FAILED).
+    python3 - "$1" "$2" 3< <(shift 2; (( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED python3 did not run the check"
 import os, re, shlex, sys
 from pathlib import Path
+
+# One line for the report instead of a traceback, and exit 0: the line is the result.
+sys.excepthook = lambda kind, exc, tb: (
+    print("FAILED", kind.__name__ + ":", ascii(str(exc)), flush=True), os._exit(0))
+with open(3, "rb") as fh:
+    docs = [Path(os.fsdecode(p)) for p in fh.read().split(b"\0") if p]
 
 repo = Path(sys.argv[1])
 skill = Path(sys.argv[2]) if sys.argv[2] else None
@@ -203,8 +325,9 @@ if not skill and hooks.is_file():
         return False
 
     try:
-        config = json.loads(hooks.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        config = json.loads(hooks.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        print("FAILED hooks/hooks.json:", ascii(str(exc)))
         config = {}
     for groups in (config.get("hooks") or {}).values() if isinstance(config, dict) else ():
         for group in groups if isinstance(groups, list) else ():
@@ -232,7 +355,7 @@ call = re.compile(
     r"(?<![\w.-])(?:python3?|py\s+-3)(?:\s+-(?:[XW]\s+[^\s-]\S*|(?![XW]\s)[\w-]+))*\s+"
     + arg + r"[/\\](?P<name>[\w-]+\.py)\b"
 )
-# Agent-run commands in SKILL.md, references/ and commands/ (skill-repo-skill
+# Agent-run commands in Markdown files (skill-repo-skill
 # #518, #522). shlex splits a command line into words with shell quoting and
 # into the operators between commands; parse() nests $( ... ) and ( ... ).
 # A shipped script is accepted only in the two-step form
@@ -351,7 +474,8 @@ def foreign_path(word):
 def own_dir(word):
     m = re.fullmatch(r"\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)\}?((?:/[^/$]+)*)/?", word)
     base = (skill if m.group(1) == "SKILL_DIR" else repo) if m else None
-    if base is None:
+    # Claude Code replaces only the plugin variable in agents/.
+    if base is None or (m.group(1) == "SKILL_DIR" and doc.parent == repo / "agents"):
         return None
     path, root = (base / m.group(2).lstrip("/")).resolve(), repo.resolve()
     return path if path.is_dir() and (path == root or root in path.parents) else None
@@ -363,7 +487,7 @@ def own_dir(word):
 # .venv it finds from the session's directory, and so it does for every script
 # when DIR has no pyproject.toml, when that file sets managed = false, and with
 # --no-project, --isolated or --active. An option not listed here is reported.
-# Only where Claude Code replaces the variable, in SKILL.md and commands/: unset
+# Only where Claude Code replaces the variable, in SKILL.md, commands/ and agents/: unset
 # in a reference, DIR becomes /../.., and uv takes the session's .venv.
 # --python counts as plain with a version; a path can name the .venv.
 PLAIN_OPTS = {"--offline", "--frozen", "--locked", "--quiet", "-q"}
@@ -387,7 +511,8 @@ def only_dir(opts, name):
 
 def own_project(opts):
     """The pyproject.toml text of an accepted --project start, else ""."""
-    if skill and doc != skill / "SKILL.md":
+    # Claude Code replaces the placeholder in the path only in these files.
+    if doc.parent not in (repo / "commands", repo / "agents") and not (skill and doc == skill / "SKILL.md"):
         return ""
     if opts[-1:] not in (["python"], ["python3"]):
         return ""
@@ -703,8 +828,10 @@ def agent_starts(text, raw, nested=False):
     yield from check(cmds, raw, nested)
 
 
-for doc in map(Path, sys.argv[3:]):
+for doc in docs:
     if not doc.is_file():
+        why = "a link that leads nowhere, or to a directory outside the repository or above it" if doc.is_symlink() else "its files cannot be read"
+        print("FAILED", ascii(os.path.relpath(doc, repo))[1:-1] + ":", why)
         continue
     # Join shell continuations (a trailing `\`) into one logical line and
     # report the line it starts on.
@@ -788,11 +915,12 @@ py_floor_report() {
     local line
     while IFS= read -r line; do
         case "$line" in
+            "FAILED "*) error "${line#FAILED } - the check of the documented Python starts did not finish, so its findings are missing or incomplete" ;;
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "SHEBANG "*) error "${line#SHEBANG } - start the file with '#!/usr/bin/env -S uv run --script'; run directly, it otherwise starts the host python3 (macOS python3 is 3.9)" ;;
             "CALL "*) error "${line#CALL } - start Python scripts with uv in the two-step form of repository-quality-rules.md, section \"Python-Skripte\", not python3 (macOS python3 is 3.9)" ;;
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
-            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md and agents/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "AGENTDIRECT "*) error "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
@@ -1076,50 +1204,16 @@ PYEOF
     fi
 
     # --- Python floor: 3.11 through uv ---------------------------------------
-    # See py_floor_scan above. SKILL.md and references/ are this skill's docs,
+    # See py_floor_scan above. SKILL.md and agent_docs are this skill's docs,
     # checked also without a scripts/ of its own (they may start root scripts);
-    # commands/*.md and hooks/hooks.json are checked once at repository level.
+    # commands/*.md, hooks/hooks.json and the plugin's own agent files are checked
+    # once at repository level.
     if [[ -n "$skill_dir" ]]; then
         local -a py_docs=("$skill_dir/SKILL.md")
-        # Subdirectories of references/ included, and workflows/: a skill can
-        # sort its references by topic or keep runbooks, and the agent reads
-        # those files the same way. A symlink counts when it resolves to a
-        # regular file.
-        while IFS= read -r -d '' f; do if [[ -f "$f" ]]; then py_docs+=("$f"); fi; done \
-            < <(find "$skill_dir/references" "$skill_dir/workflows" -name '*.md' \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+        while IFS= read -r -d '' f; do py_docs+=("$f"); done < <(agent_docs "$skill_dir")
         py_floor_report "$(py_floor_scan "$REPO_DIR" "$skill_dir" "${py_docs[@]}")"
-        # Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
-        # frontmatter Bash rules, not in a file the agent reads later, and the
-        # Bash tool does not export it. A reference, runbook or template that
-        # uses the placeholder says so before the first use. The note is
-        # recognised by the words Claude Code prints with the path, so it can be
-        # in any language, and they may wrap onto the next line. In a code block
-        # they are an example. The bare placeholder in inline code
-        # and an allowed-tools rule are mentions, not uses. A warning: the
-        # references of the fleet do not carry the note yet. A template named
-        # SKILL.md becomes a skill, where the placeholder is replaced.
-        # LC_ALL=C: an awk that checks UTF-8 would stop at an invalid byte.
-        while IFS= read -r -d '' f; do
-            [[ -f "$f" ]] || continue
-            placeholder_line=$(LC_ALL=C awk '
-                {
-                    text = $0
-                    sub(/[[:space:]]+$/, "", text)
-                    gsub(/^[[:space:]>*-]+/, "", text)
-                    if (text ~ /^(```|~~~)/) { fenced = !fenced; prev = "" }
-                    if (!fenced) {
-                        if (index(prev " " text, "Base directory for this skill")) exit
-                        prev = text
-                    }
-                    gsub(/Bash\([^)]*\)/, "", text)
-                    gsub(/`\$[{]?CLAUDE_SKILL_DIR[}]?`/, "", text)
-                    if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
-                }
-            ' "$f") || continue
-            if [[ -n "$placeholder_line" ]]; then
-                warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block"
-            fi
-        done < <(find "$skill_dir/references" "$skill_dir/workflows" "$skill_dir/templates" -name '*.md' ! -name SKILL.md \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+        # templates/ is not read for Python starts, but its files need the note.
+        placeholder_note_report < <(agent_docs "$skill_dir"; find "$skill_dir/templates" -name '*.md' -print0 2>/dev/null | sort -z)
     fi
 
     # --- Flat discovery ------------------------------------------------------
@@ -1352,6 +1446,11 @@ py_repo_docs=()
 for f in "$REPO_DIR"/commands/*.md "$REPO_DIR"/hooks/hooks.json; do
     [[ -f "$f" ]] && py_repo_docs+=("$f")
 done
+# A root SKILL.md is the skill of that directory: its files are already checked.
+if [[ ! -f "$REPO_DIR/SKILL.md" ]]; then
+    while IFS= read -r -d '' f; do py_repo_docs+=("$f"); done < <(agent_docs "")
+    placeholder_note_report < <(agent_docs "")
+fi
 py_floor_report "$(py_floor_scan "$REPO_DIR" "" ${py_repo_docs[@]+"${py_repo_docs[@]}"})"
 
 # --- Shebang without the committed executable bit ---
