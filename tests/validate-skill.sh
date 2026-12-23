@@ -916,7 +916,8 @@ printf '# D\n\nuv run --project "${CLAUDE_SKILL_DIR}" python "${CLAUDE_SKILL_DIR
 root_out="$(run_validator fallback "$other_dir")"; rm "$other_dir/agents/s.md"
 if grep -qF "ERROR:"$'\033[0m'" agents/s.md:3: " <<<"$root_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] --project with the skill variable in agents/"; ((FAIL++)); fi
-if [[ "$(grep -cF ' agents/s.md:3: uses' <<<"$root_out")" == 1 ]]; then ((PASS++)); else
+# shellcheck disable=SC2016
+if [[ "$(grep -F ' agents/s.md:3: uses' <<<"$root_out" | grep -cF '(in agents/*.md write ${CLAUDE_PLUGIN_ROOT}/skills/<name> instead)')" == 1 ]]; then ((PASS++)); else
     echo "  FAIL [placeholder] a root skill reports a missing note once"; ((FAIL++)); fi
 for project_case in commands/c.md:absent agents/a.md:absent assets/a.md:present references/r.md:present; do
     project_doc="${project_case%:*}"; project_got=absent; mkdir -p "$(dirname "$other_dir/$project_doc")"
