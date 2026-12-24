@@ -36,6 +36,8 @@ repos:
     hooks:
       - id: betterleaks
 
+  # From the first release that has scripts/run-hook.sh on, these hooks run the
+  # check scripts from main, so this `rev:` needs no further update.
   - repo: https://github.com/lufox-digital/skill-repo-skill
     rev: v4.5.3
     hooks:

@@ -34,13 +34,23 @@ for the whole session, so every word is paid on each invocation — see
 [`skill-quality.md`](skill-quality.md) for the full cost model.
 
 Take the limit from the validator that will judge the branch, not from memory;
-older versions counted words over the whole file, not body lines. Two copies
-judge a consumer repo, and they can differ. The local `validate-skill` hook runs
-the script at the `rev:` the branch pins in `.pre-commit-config.yaml`; read it
-there (`git show <rev>:skills/skill-repo/scripts/validate-skill.sh` in this
-repo). The shared `validate.yml` checks out this repo at `main` and runs that
-copy. An old pin can therefore pass a commit locally that CI rejects, or the
-other way round.
+older versions counted words over the whole file, not body lines. In a consumer
+repo, CI and the local `validate-skill` hook can judge with different copies:
+
+- **CI:** the shared `validate.yml` checks out this repo at `main` and runs that
+  copy.
+- **Hook, `rev:` with `scripts/run-hook.sh`:** the copy from `main`. When it
+  cannot load that copy, for example offline, it runs the one at the pinned
+  `rev:` and prints `could not load … from main`. pre-commit shows the output of
+  a hook only when it fails or with `pre-commit run --verbose`.
+- **Hook, older `rev:`:** always the copy at the pinned `rev:`, without a message.
+
+Where the hook runs the copy at the pinned `rev:`, a commit can pass locally and
+fail in CI, or the other way round. Read that copy in this repo with:
+
+```bash
+git show <rev>:skills/skill-repo/scripts/validate-skill.sh
+```
 
 **Before editing an existing `SKILL.md`, `wc -w` it first.** If it is already near
 the ceiling, decide the **architecture before you type**:

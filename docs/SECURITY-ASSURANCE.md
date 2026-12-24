@@ -11,14 +11,14 @@ This document states what a user can expect from this repository in terms of sec
 | --- | --- | --- |
 | Skill content | `skills/skill-repo/SKILL.md`, `references/*.md` | Read by an agent as instructions |
 | Templates | `skills/skill-repo/templates/*` | Copied into new skill repositories |
-| Check scripts | `validate-skill.sh`, `validate-evals.sh`, `check-version-parity.sh` in `skills/skill-repo/scripts/` | On the user's machine, in consumers' CI, and as pre-commit hooks declared in `.pre-commit-hooks.yaml` |
+| Check scripts | `validate-skill.sh`, `validate-evals.sh`, `check-version-parity.sh` in `skills/skill-repo/scripts/` | On the user's machine, in consumers' CI, and as pre-commit hooks declared in `.pre-commit-hooks.yaml` (there started by `scripts/run-hook.sh` in their version on `main`) |
 | Release scripts | `bump-version.sh`, `sync-plugin-manifest.sh`, `roll-changelog.py`, `migrate-licensing.sh` | On the user's machine, in the repository they are pointed at |
 | Fleet release driver | `fleet-release-github.sh`, `fleet-release-common.sh`, `fleet-exclude-github.txt` | On a maintainer's machine, against GitHub repositories, with the maintainer's `gh` login and git credentials |
 | Reusable workflows | `.github/workflows/{validate,tests,eval-validate,harness-verify,validate-agents,dependency-audit,ci-python,npm-pack-smoke,pr-quality,release}.yml` | In the CI of each calling repository, with the permissions that caller grants |
 | Release artefacts | archives, `SHA256SUMS.txt` and its Sigstore bundle, built by `.github/workflows/release.yml` | Downloaded by users from GitHub releases |
 | Maintainer tooling | `scripts/`, `.github/workflows/ab-evals-*.yml`, `tests/` | In this repository's CI and on maintainers' machines |
 
-The scripts have no network listener and store no credentials. Only the fleet driver talks to GitHub, and it uses the operator's existing `gh` login.
+The scripts have no network listener and store no credentials. Two of them talk to GitHub: the fleet driver, which uses the operator's existing `gh` login, and `scripts/run-hook.sh`, which loads a check script over HTTPS without credentials.
 
 ## Security requirements
 
@@ -64,6 +64,7 @@ The scripts have no network listener and store no credentials. Only the fleet dr
 ## What a user cannot expect
 
 - Consumers call the reusable workflows at `@main`, and `validate.yml` and `eval-validate.yml` check out their scripts, `ci-python.yml` and `dependency-audit.yml` their hash-locked requirement files, from this repository's `main`. A change merged to `main` reaches every consumer on its next run. Pinning a workflow to a commit SHA fixes the workflow file only: those four still fetch these files from `main`.
+- The pre-commit hooks run the check scripts from `main` on the machine of whoever commits, with that person's permissions, whatever `rev` the consumer pins, from the first release that has `scripts/run-hook.sh` on. The safeguard is the protection of `main` described above; there is no release age and no signature check in between. Someone who does not accept that removes these hooks from `.pre-commit-config.yaml`. `validate.yml` and `eval-validate.yml` run the same two validators; of `check-version-parity.sh`, `validate.yml` covers only the comparison of `plugin.json` with `SKILL.md`.
 - `validate-skill.sh` runs `git` in the directory it checks, and `git` honours that directory's local configuration. Run it only on checkouts you would run `git` in.
 - `migrate-licensing.sh` has no dry run. It writes the licence files, edits `composer.json`, `plugin.json` and `README.md`, and deletes `LICENSE`. Run it on a clean working tree and review the diff.
 - The fleet driver acts with the operator's credentials. Its approval step is a plan file the operator fills in; there is no dry-run flag. `FR_SKIP_SIGN_CHECK=1` skips its signing-key check. A plan row without a surveyed head makes the driver tag the default branch's tip with only a warning.
