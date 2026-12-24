@@ -191,7 +191,7 @@ echo "Validating: $EVALS_FILE"
 echo "---"
 
 # --- Valid JSON ---
-if ! python3 -c "import json, sys; json.load(open(sys.argv[1]))" "$EVALS_FILE" 2>/dev/null; then
+if ! python3 -I -c "import json, sys; json.load(open(sys.argv[1]))" "$EVALS_FILE" 2>/dev/null; then
   fail "Invalid JSON"
   echo ""
   echo "Results: $PASS passed, $FAIL failed, $WARN warnings"
@@ -200,7 +200,7 @@ fi
 pass "Valid JSON"
 
 # --- Run all structural checks via Python ---
-RESULT=$(python3 - "$EVALS_FILE" "$EVALS_BASE_FILE" <<'PYEOF'
+RESULT=$(python3 -I - "$EVALS_FILE" "$EVALS_BASE_FILE" <<'PYEOF'
 import json
 import subprocess
 import sys
@@ -630,7 +630,7 @@ if [[ -f "$TRIGGER_FILE" ]]; then
   # One reader, one verdict. Counting positives in a second call meant a
   # malformed entry raised there and `|| echo 0` turned the failure into
   # "0 positives", so the validator printed PASS for a file it could not read.
-  TRIGGER_READ=$(python3 -c "
+  TRIGGER_READ=$(python3 -I -c "
 import json, re, sys
 try:
     d = json.load(open(sys.argv[1]))

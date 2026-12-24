@@ -26,14 +26,14 @@ if [[ ! -f "$DATA_FILE" ]]; then
     exit 1
 fi
 
-if ! python3 -c "import json; json.load(open('$DATA_FILE'))" 2>/dev/null; then
+if ! python3 -I -c "import json; json.load(open('$DATA_FILE'))" 2>/dev/null; then
     err "Invalid JSON in $DATA_FILE"
     exit 1
 fi
 ok "Valid JSON: $DATA_FILE"
 
 # Extract stats
-STATS=$(python3 << PYEOF
+STATS=$(python3 -I << PYEOF
 import json, sys
 
 with open("$DATA_FILE") as f:

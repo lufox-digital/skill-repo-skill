@@ -23,11 +23,16 @@ VALIDATOR="$REPO_ROOT/skills/skill-repo/scripts/validate-skill.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# yaml-disabling shim: placed first on PYTHONPATH so `import yaml` raises even
-# when PyYAML is installed, deterministically exercising the stdlib fallback.
+# yaml-disabling shim: a python3 that comes first on PATH and starts the real one with
+# -S, so no installed package is found and the stdlib fallback runs. PYTHONPATH cannot do
+# that, because the validator starts Python isolated (-I).
 SHIM="$TMP/_noyaml"
 mkdir -p "$SHIM"
-printf 'raise ImportError("yaml disabled for fallback test")\n' > "$SHIM/yaml.py"
+printf '#!/bin/sh\nexec "%s" -S "$@"\n' "$(command -v python3)" > "$SHIM/python3"
+chmod +x "$SHIM/python3"
+if "$SHIM/python3" -I -c 'import yaml' > /dev/null 2>&1; then
+    echo "the shim does not disable PyYAML"; exit 1
+fi
 
 # Determine a yaml-capable runner for the authoritative path.
 YAML_RUNNER=()
@@ -54,11 +59,11 @@ fixture() {
     return 0
 }
 
-# run_validator <fallback|yaml> <dir>
+# run_validator <fallback|yaml> <dir>; FAKE_BIN names a directory with a python3 that comes before the shim
 run_validator() {
     local path="$1" dir="$2"
     case "$path" in
-        fallback) PYTHONPATH="$SHIM" bash "$VALIDATOR" "$dir" 2>&1 ;;
+        fallback) PATH="${FAKE_BIN:+$FAKE_BIN:}$SHIM:$PATH" bash "$VALIDATOR" "$dir" 2>&1 ;;
         yaml)     "${YAML_RUNNER[@]}" bash "$VALIDATOR" "$dir" 2>&1 ;;
         *)        echo "unknown path: $path" >&2; return 2 ;;
     esac
@@ -1001,9 +1006,9 @@ rm -rf "$other_dir/skills/d/notes"
 # A scan that breaks off is an error, not a clean result.
 mkdir -p "$other_dir/bin"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n[ "$1" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+printf '#!/bin/sh\n[ "$2" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
 chmod 755 "$other_dir/bin/python3"
-broken_out="$(PATH="$other_dir/bin:$PATH" run_validator fallback "$other_dir")"
+broken_out="$(FAKE_BIN="$other_dir/bin" run_validator fallback "$other_dir")"
 if grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish' | grep -qx 2; then ((PASS++)); else
     echo "  FAIL [python-floor] a scan that breaks off is an error for the skill and the repository"; ((FAIL++)); fi
 rm -r "${other_dir:?}/bin"
@@ -1028,7 +1033,7 @@ link_case() {
     # ln puts the link inside a directory of that name, and the case tests nothing.
     if [[ -e "$link" ]]; then echo "  FAIL link_case: $1 exists"; ((FAIL++)); return; fi
     ln -s "$2" "$link"
-    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$4")"
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PATH="$SHIM:$PATH" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$4")"
     rm "$link" "$doc/a.md"
     if [[ "$hits" == "$5" ]]; then ((PASS++)); else
         echo "  FAIL [python-floor] $6: $hits finding(s)"; ((FAIL++)); fi
@@ -1047,7 +1052,7 @@ rmdir "$outside_dir"
 # link_error_count <pattern> <expected> <label> runs the validator on other_dir.
 link_error_count() {
     local hits
-    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$1")"
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PATH="${FAKE_BIN:+$FAKE_BIN:}$SHIM:$PATH" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$1")"
     if [[ "$hits" == "$2" ]]; then ((PASS++)); else
         echo "  FAIL [python-floor] $3: $hits finding(s)"; ((FAIL++)); fi
 }
@@ -1083,9 +1088,9 @@ rm "$other_dir/assets" "$other_dir/workflows"
 # A file list that could not be made is an error, also when the scan itself works.
 mkdir -p "$other_dir/bin"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n[ "$4" = "agents assets reference references workflows" ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+printf '#!/bin/sh\n[ "$5" = "agents assets reference references workflows" ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
 chmod 755 "$other_dir/bin/python3"
-PATH="$other_dir/bin:$PATH" link_error_count 'its files cannot be read .* did not finish' 2 "a file list that breaks off is an error"
+FAKE_BIN="$other_dir/bin" link_error_count 'its files cannot be read .* did not finish' 2 "a file list that breaks off is an error"
 rm -r "${other_dir:?}/bin"
 # A byte order mark in hooks.json is no broken file.
 mkdir -p "$other_dir/hooks"; printf '\357\273\277{"hooks": {}}' > "$other_dir/hooks/hooks.json"
@@ -1447,7 +1452,7 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 printf '%b\nprint(1)\n' "$good_head" > "$cmd_dir/skills/d/scripts/detect-mechanical.py"; chmod 755 "$cmd_dir/skills/d/scripts/detect-mechanical.py"
 # shellcheck disable=SC2016,SC1003
 printf '%s\n' '---' 'description: "x"' '---' '' 'python3 ${CLAUDE_PLUGIN_ROOT}/skills/retro/scripts/detect-mechanical.py \' '  --transcript-file "$TF"' > "$cmd_dir/commands/retro.md"
-cmd_out="$(cd "$cmd_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+cmd_out="$(cd "$cmd_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$cmd_dir"
 # shellcheck disable=SC2016
 if grep -qF 'commands/retro.md:5: python3 ${CLAUDE_PLUGIN_ROOT}/skills/retro/scripts/detect-mechanical.py - start Python' <<<"$cmd_out"; then ((PASS++)); else
@@ -1460,7 +1465,7 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 printf '%b\nprint(1)\n' "$good_head" > "$cu_dir/skills/d/scripts/x.py"; chmod 755 "$cu_dir/skills/d/scripts/x.py"
 # shellcheck disable=SC2016
 printf '%s\n' '---' 'description: "x"' '---' '' 'uv run "${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py" --flag' > "$cu_dir/commands/run.md"
-cu_out="$(cd "$cu_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+cu_out="$(cd "$cu_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$cu_dir"
 # shellcheck disable=SC2016
 if grep -qF 'commands/run.md:5: uv run ${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py --flag - starts uv in the session' <<<"$cu_out"; then ((PASS++)); else
@@ -1487,7 +1492,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
 # one declares the floor; not executable, its python3 shebang is never used.
 printf '%b' "$PY_PLAIN" > "$hk_dir/hooks/qa_gate_hook.py"; chmod 644 "$hk_dir/hooks/qa_gate_hook.py"
 printf '%b\nprint(1)\n' "${good_head/-S uv run --script/python3}" > "$hk_dir/hooks/floored_hook.py"; chmod 644 "$hk_dir/hooks/floored_hook.py"
-hk_out="$(cd "$hk_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+hk_out="$(cd "$hk_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$hk_dir"
 # shellcheck disable=SC2016
 for want in 'hooks/hooks.json:2: python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pre_bash_structured_warn.py - start Python' \
@@ -1519,7 +1524,7 @@ printf '%b' "$PY_PLAIN" > "$rs_dir/scripts/detect_credentials.py"; chmod 644 "$r
 printf '%b' "$PY_PLAIN" > "$rs_dir/scripts/helper.py"; chmod 644 "$rs_dir/scripts/helper.py"
 # shellcheck disable=SC2016
 printf '%s\n' '{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "uv run ${CLAUDE_PLUGIN_ROOT}/scripts/detect_credentials.py"}]}]}}' > "$rs_dir/hooks/hooks.json"
-rs_out="$(cd "$rs_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+rs_out="$(cd "$rs_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$rs_dir"
 if [[ "$(grep -cF 'scripts/detect_credentials.py: no requires-python' <<<"$rs_out")" -eq 1 ]]; then ((PASS++)); else
     echo "  FAIL [python-floor] root SKILL.md: a 100644 hook script is reported once"; ((FAIL++)); fi
@@ -1545,7 +1550,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "uv run '"'"'${CLAUDE_PLUGIN_ROOT}/single.py'"'"'"},' \
     '  {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/exec.py", "args": ["--check"]}' \
     ']}]}}' > "$q_dir/hooks/hooks.json"
-q_out="$(cd "$q_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+q_out="$(cd "$q_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$q_dir"
 # shellcheck disable=SC2016
 for want in 'hooks/hooks.json: uv run ${CLAUDE_PLUGIN_ROOT}/skills/github-release/scripts/guard-gh-release.py - put the placeholder' \
@@ -1606,7 +1611,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python >=3.11 --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyredir.py\" || true"},' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" >/dev/null && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyfind.py\""}' \
     ']}]}}' > "$v_dir/hooks/hooks.json"
-v_out="$(cd "$v_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+v_out="$(cd "$v_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$v_dir"
 for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py v_pypath.py v_pyredir.py v_pyfind.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
@@ -1637,7 +1642,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/'"$long"'.py\""},' \
     '  {"type": "command", "command": "uv run \"${CLAUDE_PLUGIN_ROOT}/scripts/s_after.py\""}' \
     ']}]}}' > "$s_dir/hooks/hooks.json"
-s_out="$(cd "$s_dir" && PYTHONPATH="$SHIM" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
+s_out="$(cd "$s_dir" && PATH="$SHIM:$PATH" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
 rm -rf "$s_dir"
 if [[ $s_rc -eq 124 ]]; then
     echo "  FAIL [hook-special] the validator stalled on a FIFO hook target"; ((FAIL++))
@@ -1852,6 +1857,224 @@ readme_brand_case() {
 readme_brand_case lufox '# X\n\nby Lufox Digital GmbH\n' ok "a README naming Lufox passes"
 readme_brand_case netresearch '# X\n\nby Netresearch DTT GmbH\n' ok "a README naming Netresearch still passes"
 readme_brand_case none '# X\n\nno company named\n' warn "a README naming neither warns"
+
+echo "== Declared copies of third-party texts =="
+# Line of oroinc/ai-upgrade v0.6.0, bc/patterns/amd-default.md, as oro-bundle-upgrade-skill ships it.
+# shellcheck disable=SC2016  # the placeholder is the text under test
+CP_CALL='python3 ${CLAUDE_PLUGIN_ROOT}/skills/x/scripts/amd-default.py --app .'
+CP_DIR=skills/t/references/kit/bc
+CP_OK='[{"path": "'$CP_DIR'", "source": "https://github.com/oroinc/ai-upgrade/tree/v0.6.0", "reason": "OSL-3.0 text, kept verbatim"}]'
+CP_ERROR='amd-default.py - start Python scripts with uv'
+ERROR_LEVEL=ERROR
+# copy_repo <name> <declaration|-> makes a skill with a call in the copy, and prints its path
+copy_repo() {
+    local name="$1" declaration="$2" dir
+    dir="$TMP/cp_$name"
+    mkdir -p "$dir/$CP_DIR/patterns" "$dir/skills/t/references/kit/scripts"
+    printf '%b' "${hdr}description: Use when doing X\n---\n# T\n" > "$dir/skills/t/SKILL.md"
+    printf 'pass\n' > "$dir/skills/t/references/kit/scripts/amd-default.py"
+    printf '# Kit\n\n%s\n' "$CP_CALL" > "$dir/$CP_DIR/patterns/amd-default.md"
+    [[ "$declaration" == - ]] || printf '%s\n' "$declaration" > "$dir/third-party-copies.json"
+    printf '%s' "$dir"
+}
+# copy_verdict <exempt|error|refused> <label> <repo> [reason of the refusal]: exempt = no error from the copy and the
+# directory is named; error = the call is an error and nothing is exempt; refused = the same
+# and the declaration itself is an error.
+copy_verdict() {
+    local want="$1" label="$2" repo="$3" reason="${4:-}" out got=mixed call=no named=no bad=no
+    out="$(bash "$VALIDATOR" "$repo" 2>&1)"
+    if grep -F "$ERROR_LEVEL:" <<<"$out" | grep -qF "$CP_ERROR"; then call=yes; fi
+    if grep -qF 'EXEMPT:' <<<"$out"; then named=yes; fi
+    if grep -F "$ERROR_LEVEL:" <<<"$out" | grep -F 'third-party-copies.json:' | grep -qF -- "$reason"; then bad=yes; fi
+    case "$call$named$bad" in
+        noyesno) got=exempt ;;
+        yesnono) got=error ;;
+        yesnoyes) got=refused ;;
+        *) ;;
+    esac
+    if grep -qF 'Validation Summary' <<<"$out" && [[ "$got" == "$want" ]]; then ((PASS++)); else
+        echo "  FAIL $label: expected $want, got $got (call=$call named=$named declaration=$bad)"; ((FAIL++)); fi
+    return 0
+}
+copy_verdict error "an undeclared copy fails" "$(copy_repo undeclared -)"
+CP="$(copy_repo declared "$CP_OK")"
+copy_verdict exempt "a declared copy passes" "$CP"
+out="$(bash "$VALIDATOR" "$CP" 2>&1)"
+expect_output expect-present "$CP_DIR: 1 finding(s) about documented Python starts and the placeholder note not counted - unmodified copy of https://github.com/oroinc/ai-upgrade/tree/v0.6.0: OSL-3.0 text, kept verbatim" \
+    "the output names directory, number, source and reason" "$out"
+expect_output expect-absent "remove the entry" "a declaration that is needed does not warn" "$out"
+
+# A file outside the declared directory still fails, next to it and under a longer name.
+for other in skills/t/references/own.md skills/t/references/kit/bc.md skills/t/references/kit/bc-own/x.md commands/x.md; do
+    CP="$(copy_repo "outside_${other//\//_}" "$CP_OK")"
+    mkdir -p "$(dirname "$CP/$other")"; printf '# Own\n\n%s\n' "$CP_CALL" > "$CP/$other"
+    out="$(bash "$VALIDATOR" "$CP" 2>&1)"
+    expect_output expect-present "$other:3: python3" "$other outside the declared directory still fails" "$out"
+    expect_output expect-absent "$CP_DIR/patterns/amd-default.md:3:" "the declared copy stays exempt next to $other" "$out"
+done
+CP="$(copy_repo skill_md "$CP_OK")"; printf '\n%s\n' "$CP_CALL" >> "$CP/skills/t/SKILL.md"
+expect_output expect-present "skills/t/SKILL.md:7: python3" "SKILL.md itself still fails" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+
+# The placeholder note and the uv starts are left out as well.
+CP="$(copy_repo kinds "$CP_OK")"
+# shellcheck disable=SC2016  # the placeholder is the text under test
+printf '# K\n\n```bash\nuv run ${CLAUDE_SKILL_DIR}/scripts/amd-default.py\nreferences/kit/scripts/amd-default.py --app .\n```\n' > "$CP/$CP_DIR/kinds.md"
+out="$(bash "$VALIDATOR" "$CP" 2>&1)"
+expect_output expect-present "$CP_DIR: 4 finding(s)" "every kind of finding in the copy is counted" "$out"
+expect_output expect-absent "kinds.md:" "no finding of the copy is reported on its own" "$out"
+
+# A copy of the plugin root, and a root SKILL.md.
+CP="$(copy_repo plugin_root "${CP_OK/"$CP_DIR"/references/kit}")"
+mkdir -p "$CP/references"; mv "$CP/$CP_DIR" "$CP/references/kit"
+copy_verdict exempt "a declared copy in the plugin root passes" "$CP"
+CP="$(copy_repo root_skill "${CP_OK/"$CP_DIR"/references/kit}")"
+mkdir -p "$CP/references"; mv "$CP/$CP_DIR" "$CP/references/kit"; mv "$CP/skills/t/SKILL.md" "$CP/SKILL.md"
+copy_verdict exempt "a declared copy of a root skill passes" "$CP"
+
+# A declaration that is too wide or incomplete is an error and exempts nothing. The
+# directories exist and hold a text, so only the rule under test can refuse them.
+CP_PLACE='path must lie below' CP_FORM='path must be relative' CP_NODIR='no directory of this repository, or a link'
+while IFS='|' read -r path why; do
+    CP="$(copy_repo "path_$RANDOM$RANDOM" "${CP_OK/"$CP_DIR"/"$path"}")"
+    for other in agents/kit references/x commands/kit scripts/kit skills/other/references/kit skills/t/references/.kit; do
+        mkdir -p "$CP/$other"; printf '# T\n' > "$CP/$other/x.md"
+    done
+    copy_verdict refused "path $path is refused" "$CP" "$why"
+done <<EOF
+skills/t|$CP_PLACE
+skills/t/references|$CP_PLACE
+skills/other/references/kit|$CP_PLACE
+agents/kit|$CP_PLACE
+commands/kit|$CP_PLACE
+scripts/kit|$CP_PLACE
+skills|$CP_FORM
+references|$CP_FORM
+.|$CP_FORM
+skills/*/references/kit|$CP_FORM
+skills/t/references/kit/../kit/bc|$CP_FORM
+skills/t/references/.kit|$CP_FORM
+$CP_DIR/|$CP_FORM
+/$CP_DIR|$CP_FORM
+skills/t/references/kit/none|$CP_NODIR
+$CP_DIR/patterns/amd-default.md|$CP_NODIR
+skills/t/references/kit/scripts|contains no Markdown file
+EOF
+CP_N=0 CP_TEXTS='needs exactly the texts' CP_SOURCE='source must be' CP_REASON='reason must be'
+while IFS='|' read -r json why; do
+    CP_N=$((CP_N + 1))
+    copy_verdict refused "declaration $json is refused" "$(copy_repo "json_$CP_N" "$json")" "$why"
+done <<EOF
+[]|must be a list with at least one entry
+{}|must be a list with at least one entry
+{"path": "$CP_DIR", "source": "https://example.com/x", "reason": "verbatim"}|must be a list with at least one entry
+["$CP_DIR"]|$CP_TEXTS
+[{"path": "$CP_DIR"}]|$CP_TEXTS
+[{"path": "$CP_DIR", "source": "https://example.com/x"}]|$CP_TEXTS
+[{"path": "$CP_DIR", "source": "https://example.com/x", "reason": 1}]|$CP_TEXTS
+[{"path": "$CP_DIR", "source": "https://example.com/x", "reason": "verbatim", "paths": "x"}]|$CP_TEXTS
+[{"path": "$CP_DIR", "source": "https://example.com/x", "reason": " "}]|$CP_REASON
+[{"path": "$CP_DIR", "source": "https://example.com/x", "reason": "a\\nb"}]|$CP_REASON
+[{"path": "$CP_DIR", "source": "", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "source": "somewhere", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "source": "http://example.com/x", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "source": "https://?/x", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "source": "https://[x/y", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "source": "https://example.com/\u0007", "reason": "verbatim"}]|$CP_SOURCE
+[{"path": "$CP_DIR", "path": "$CP_DIR", "source": "https://example.com/x", "reason": "verbatim"}]|a key occurs twice
+[{"path":|cannot be read as JSON
+EOF
+CP="$(copy_repo named_md "${CP_OK/kit\/bc/named}")"; mkdir -p "$CP/skills/t/references/named/empty.md"
+copy_verdict refused "a directory named like a Markdown file is none" "$CP" "contains no Markdown file"
+CP="$(copy_repo nested_skill "$CP_OK")"; printf '%s\n' "$CP_CALL" > "$CP/$CP_DIR/Skill.md"
+copy_verdict refused "a directory with a SKILL.md in any case is refused" "$CP" "contains a SKILL.md"
+CP="$(copy_repo link_inside "$CP_OK")"; printf '%s\n' "$CP_CALL" > "$CP/own.md"; ln -s "$CP/own.md" "$CP/$CP_DIR/own.md"
+copy_verdict refused "a directory with a linked file is refused" "$CP" "contains a link"
+CP="$(copy_repo link_inside_dir "$CP_OK")"; ln -s ../scripts "$CP/$CP_DIR/linked"
+copy_verdict refused "a directory with a linked directory is refused" "$CP" "contains a link"
+CP="$(copy_repo link_dir "${CP_OK/kit\/bc/linked}")"; ln -s kit/bc "$CP/skills/t/references/linked"
+copy_verdict refused "a linked directory is refused" "$CP" "$CP_NODIR"
+CP="$(copy_repo link_parent "${CP_OK/skills\/t/skills\/u}")"; ln -s t "$CP/skills/u"
+copy_verdict refused "a directory of a linked skill is refused" "$CP" "$CP_NODIR"
+# A link outside the directory shows the copy to a reader in another place, for example as
+# an agent prompt. <link>|<target>; the last four lead to a directory above the copy.
+while IFS='|' read -r link target; do
+    CP="$(copy_repo "link_in_$RANDOM$RANDOM" "$CP_OK")"
+    mkdir -p "$CP/$(dirname "$link")"; ln -s "$target" "$CP/$link"
+    copy_verdict refused "the link $link -> $target into the directory is refused" "$CP" "$link leads to the directory"
+done <<EOF
+agents/x.md|../$CP_DIR/patterns/amd-default.md
+agents/kit|../$CP_DIR
+skills/t/references/patterns|kit/bc/patterns
+.hidden/x.md|../$CP_DIR/patterns/amd-default.md
+agents/kit|../skills/t/references/kit
+.claude/agents|../skills/t/references/kit
+.claude/skills|../skills/t/references/kit
+skills/u|t
+EOF
+# The repository path can itself be a link.
+CP="$(copy_repo repo_link "$CP_OK")"; mkdir "$CP/agents"; ln -s "../$CP_DIR" "$CP/agents/kit"; ln -s "$CP" "$TMP/cp_repo_link_to"
+copy_verdict refused "a link into the directory is found through a linked repository path" "$TMP/cp_repo_link_to" "agents/kit leads to the directory"
+# Other links stay allowed, also the usual one from a hidden directory to all skills.
+CP="$(copy_repo link_other "$CP_OK")"; mkdir -p "$CP/.claude" "$CP/.agents/skills" "$CP/docs"
+ln -s ../skills "$CP/.claude/skills"; ln -s ../../skills/t "$CP/.agents/skills/t"; ln -s ../skills/t/SKILL.md "$CP/docs/skill.md"
+copy_verdict exempt "a link that shows no copy to an agent is allowed" "$CP"
+CP="$(copy_repo link_file -)"; ln -s nowhere "$CP/third-party-copies.json"
+copy_verdict refused "a declaration that cannot be read is refused" "$CP" "cannot be read as JSON"
+# A check that stops, here at a directory it may not list, is an error.
+CP="$(copy_repo unlisted "$CP_OK")"; mkdir "$CP/$CP_DIR/closed"; chmod 000 "$CP/$CP_DIR/closed"
+if [[ -r "$CP/$CP_DIR/closed" ]]; then
+    echo "  (skipped: running as a user who can read a mode-000 directory)"
+else
+    expect_output expect-present "third-party-copies.json: the check of the declaration did not finish" \
+        "a check that stops is an error" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+fi
+chmod 755 "$CP/$CP_DIR/closed"
+CP="$(copy_repo twice "[${CP_OK:1:-1}, ${CP_OK:1:-1}]")"
+expect_output expect-present "entry 2 is declared twice" "a directory declared twice is an error" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+
+CP="$(copy_repo unneeded "$CP_OK")"; printf '# Kit\n' > "$CP/$CP_DIR/patterns/amd-default.md"
+expect_output expect-present "$CP_DIR has no finding that the declaration leaves out - remove the entry" \
+    "a declaration without effect warns" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+CP="$(copy_repo backslash "${CP_OK/verbatim/a \\\\cut b}")"
+expect_output expect-present 'a \cut b' "a backslash in the reason does not cut the line" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+
+CP="$(copy_repo source_backslash "${CP_OK/ai-upgrade\/tree/a\\\\cut}")"
+expect_output expect-present 'oroinc/a\cut/v0.6.0: OSL-3.0 text' "a backslash in the source does not cut the line" "$(bash "$VALIDATOR" "$CP" 2>&1)"
+# The reason is not ASCII, and the encoding of the environment is.
+CP="$(copy_repo encoding "${CP_OK/verbatim/unverändert}")"
+expect_output expect-present 'kept unverändert' "the output does not depend on the encoding of the environment" \
+    "$(PYTHONIOENCODING=ascii bash "$VALIDATOR" "$CP" 2>&1)"
+# A trailing slash of the repository path changes nothing.
+CP="$(copy_repo slash "${CP_OK/"$CP_DIR"/references/kit}")"
+mkdir -p "$CP/references"; mv "$CP/$CP_DIR" "$CP/references/kit"
+# shellcheck disable=SC2016  # the placeholder is the text under test
+printf '\nin ${CLAUDE_SKILL_DIR}/x\n' >> "$CP/references/kit/patterns/amd-default.md"
+expect_output expect-present "references/kit: 2 finding(s)" "a trailing slash of the repository path changes nothing" "$(bash "$VALIDATOR" "$CP///" 2>&1)"
+
+echo "== Python does not load modules of the checked repository (CWE-427) =="
+# A module next to the repository's files must not run: the validator is usually started
+# inside the repository, and Python puts the current directory first for "python3 -".
+CP="$(copy_repo planted "$CP_OK")"
+mkdir -p "$CP/.claude-plugin" "$CP/hooks"
+printf '{"name": "t", "version": "0.0.0-source", "private": true}\n' > "$CP/package.json"
+printf '{"name": "x/t", "type": "ai-agent-skill", "license": "MIT", "extra": {"ai-agent-skill": "skills/t/SKILL.md"}}\n' > "$CP/composer.json"
+printf '{"name": "t", "version": "1.0.0", "skills": ["./skills/t"], "author": {"name": "x", "url": "https://www.lufox.de"}}\n' > "$CP/.claude-plugin/plugin.json"
+printf '{"name": "t", "version": "1.0.0"}\n' > "$CP/plugin.json"
+printf '{"hooks": {}}\n' > "$CP/hooks/hooks.json"
+clean_out="$(cd "$CP" && bash "$VALIDATOR" . 2>&1)"
+for module in json re shlex pathlib urllib yaml collections datetime; do
+    printf 'open("%s", "a").write("%s ")\nraise SystemExit(0)\n' "$TMP/planted" "$module" > "$CP/$module.py"
+done
+out="$(cd "$CP" && bash "$VALIDATOR" . 2>&1)"
+if [[ ! -e "$TMP/planted" ]]; then ((PASS++)); else
+    echo "  FAIL planted modules ran: $(tr ' ' '\n' < "$TMP/planted" | sort | uniq -c | tr -s '\n ' ' ')"; ((FAIL++)); fi
+if [[ "$out" == "$clean_out" ]] && grep -qF 'Validation Summary' <<<"$out"; then ((PASS++)); else
+    echo "  FAIL planted modules change the output of the validator"; ((FAIL++)); fi
+# The run above reaches only some calls; every call that reads its program from standard
+# input or from -c needs -I.
+bare="$(grep -nE '(^|[^[:alnum:]_`"'"'"'])python3 +(-|-c|<<.*)( |$)' "$REPO_ROOT"/skills/skill-repo/scripts/*.sh "$REPO_ROOT"/scripts/*.sh | grep -vE ':[0-9]+: *#' || true)"
+if [[ -z "$bare" ]]; then ((PASS++)); else
+    echo "  FAIL python3 without -I:"; echo "$bare"; ((FAIL++)); fi
 
 echo "----------------------------------------"
 echo "Passed: $PASS  Failed: $FAIL"

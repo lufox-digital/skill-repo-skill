@@ -13,6 +13,7 @@
 - Platzhalter in Referenzdateien
 - allowed-tools (vorab gewährte Rechte)
 - Python-Skripte
+- Unveränderte Kopien fremder Texte
 - Related Skills (Repo-Ebene)
 - Marketplace-Sync (Quelle bleibt Repo)
 - GitHub Repository SEO
@@ -207,6 +208,28 @@ Ebenfalls als Fehler meldet sie in diesen Dateien:
 Die Prüfung zerlegt dazu jede Zeile eines Codeblocks, jedes Inline-Code-Stück und jede Zeile ohne Inline-Code mit Pythons `shlex` in Wörter und Befehle ([skill-repo-skill#522](https://github.com/lufox-digital/skill-repo-skill/issues/522)). Ein `#` am Anfang eines Worts beginnt wie in der Shell einen Kommentar, auch in `x.py #ops:matrix.org`; mitten im Wort, wie in `$#` oder `ROOM=#ops:matrix.org`, bleibt es Teil des Worts. Bleibt nach dem Kommentar nur ein Pfad stehen, zählt er als Start. Ein Anführungszeichen, das erst in einer späteren Zeile schließt, gilt für diese Zeile als geschlossen. Steht ein offenes Anführungszeichen vor einem `uv run`, ist die Zeile Prosa (`Don't run uv run …`), und das `uv run` darin wird gemeldet. Eine Variable vor `env -u` (`NAME=wert env -u …`) ist erlaubt, eine Zuweisung an `PY` oder ein `unset PY` zwischen den Schritten nicht. Die Form mit Anführungszeichen um die Ersetzung, `PY="$(…)"`, kann `shlex` nicht lesen; sie gilt als Abweichung. Ebenso gilt als Abweichung ein erster Schritt auf einer eigenen Zeile, auch hinter `set -e`: Die Prüfung liest jede Zeile für sich, beide Schritte stehen deshalb mit `&&` in einer Zeile. Eine Zeile, die mit einem Prompt aus Benutzer und Host beginnt (`user@host ~ → …`, `[user@host dir]$ …`), ist aufgezeichnete Terminalausgabe und zählt nicht als Anweisung, die Prüfung der Python-Starts übergeht sie ganz. Den Hinweis auf den Platzhalter verlangt `validate-skill.sh` auch für sie. Einen Befehl, den der Leser ausführen soll, schreibt die Datei deshalb ohne diesen Prompt; ein einzelnes `$` davor ändert nichts. `hooks/hooks.json` prüft dafür die Hook-Regel aus `plugin-hooks.md`.
 
 Als Warnung meldet sie außerdem in `hooks/hooks.json` jeden Befehl ohne `args`, in dem `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` oder `${CLAUDE_PROJECT_DIR}` nicht in doppelten Anführungszeichen steht. Einfache genügen nicht: Die äußere Shell reicht den Platzhalter dann unexpandiert weiter, als wörtlichen Pfad oder an ein inneres `sh -c '…'`, das ihn expandiert und am Leerzeichen trennt.
+
+---
+
+## Unveränderte Kopien fremder Texte
+
+Enthält ein Skill eine Kopie, die unverändert bleiben muss, etwa wegen ihrer Lizenz oder weil sie aus dem Original neu übernommen wird, lassen sich die Regeln für dokumentierte Python-Starts und der Hinweis auf den Platzhalter darin nicht einhalten. Das Repository nennt den Ordner dann selbst, in `third-party-copies.json` im Repo-Root:
+
+```json
+[
+  {
+    "path": "skills/<name>/references/<kopie>",
+    "source": "https://github.com/<org>/<repo>/tree/<tag>",
+    "reason": "OSL-3.0 text, kept verbatim so that it can be refreshed from the source"
+  }
+]
+```
+
+- `path` ist ein Ordner unterhalb eines Ordners des Skills oder unterhalb von `assets/`, `reference/`, `references/` oder `workflows/` im Repo-Root. Ein ganzer Skill, sein ganzer `references/`-Ordner, `agents/` und `commands/` im Repo-Root und Muster mit `*` sind ein Fehler, ebenso ein Ordner mit einem Symlink, mit einer `SKILL.md` oder ohne Markdown-Datei. Auch ein Symlink an anderer Stelle im Repository, der auf den Ordner, hinein oder auf einen Ordner darüber führt, ist ein Fehler, denn dort läse ein Agent die Kopie ungeprüft; ausgenommen ist ein versteckter Link wie `.claude/skills` auf `skills/` oder `.claude/skills/<name>` auf `skills/<name>`. Jeder Teil des Pfads besteht aus ASCII-Buchstaben, Ziffern, `.`, `_` und `-` und beginnt mit einem Buchstaben, einer Ziffer oder `_`.
+- `source` ist die `https`-Adresse des Originals, am besten mit Tag oder Commit. `reason` ist eine Zeile und sagt, warum die Kopie unverändert bleibt.
+- Alle drei Felder sind Pflicht, weitere Felder ein Fehler. Eine fehlerhafte Angabe nimmt nichts aus.
+
+Ausgenommen sind nur die Meldungen zu Python-Starts in den Markdown-Dateien des Ordners und zum fehlenden Platzhalter-Hinweis. Alle anderen Prüfungen gelten weiter. `validate-skill.sh` nennt jeden ausgenommenen Ordner mit `EXEMPT:`, der Zahl der ausgelassenen Meldungen, Quelle und Grund. Lässt ein Eintrag keine Meldung aus, warnt es, damit er entfernt wird. Ob die Kopie dem Original gleicht, prüft es nicht. Eigene Texte gehören deshalb nicht in den Ordner, auch keine `ATTRIBUTION.md`.
 
 ---
 

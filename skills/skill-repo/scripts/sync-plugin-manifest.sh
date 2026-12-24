@@ -54,7 +54,7 @@ if [[ ! -f "$PORTABLE" ]]; then
   exit 0
 fi
 
-CHECK="$CHECK" PORTABLE="$PORTABLE" CLAUDE="$CLAUDE" python3 <<'PYEOF'
+CHECK="$CHECK" PORTABLE="$PORTABLE" CLAUDE="$CLAUDE" python3 -I <<'PYEOF'
 import json
 import os
 import sys
