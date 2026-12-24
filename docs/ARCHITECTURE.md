@@ -98,7 +98,7 @@ jobs:
 
 ### Git Hooks
 
-The local hooks are those in `.pre-commit-config.yaml`; `.envrc` installs them for direnv users. A release tag that differs from the version in `plugin.json` is caught by the release workflow, which stops before building or publishing.
+The local hooks are those in `.pre-commit-config.yaml`; `.envrc` installs them for direnv users. The hooks this repository offers to others (`.pre-commit-hooks.yaml`) start `scripts/run-hook.sh`, which runs the check script from `main` and falls back to the copy of the pinned `rev` when it cannot load it. Consumers therefore need no pull request per release. A release tag that differs from the version in `plugin.json` is caught by the release workflow, which stops before building or publishing.
 
 ## Data Flow
 
