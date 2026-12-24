@@ -4,7 +4,7 @@
 name: Self-test
 
 # lint.yml calls the reusable validate.yml from `main`, so a PR that changes
-# the validator does not gate itself. This workflow runs the scripts and their
+# that workflow does not gate itself. This workflow runs the scripts and their
 # tests from the PR's own tree. It is repo-local on purpose: consumer repos
 # ship no tests/ directory.
 #
