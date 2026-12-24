@@ -27,6 +27,10 @@ permissions:
 jobs:
   validate:
     name: Skill Validation
+    # A push by the merge queue is the commit that its merge_group run tested.
+    # A caller that runs on push in a repository with a queue needs merge_group.
+    # The actor of a push is who pushed, so a pull request cannot imitate it.
+    if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -75,14 +79,18 @@ jobs:
         # including the job literally named "this PR's validator". A validator
         # change could therefore never be green on its own pull request.
         # github.repository is the CALLER's repository inside a reusable
-        # workflow, so consumers keep using the pinned tools checkout.
+        # workflow, so consumers keep using the pinned tools checkout. Both
+        # owner names of the organisation stand for this repository.
         run: |
-          if [ "${{ github.repository }}" = "netresearch/skill-repo-skill" ]; then
-            echo "Self-validation: using the working copy under test"
-            bash skills/skill-repo/scripts/validate-skill.sh .
-          else
-            bash .skill-repo-tools/skills/skill-repo/scripts/validate-skill.sh .
-          fi
+          case "${{ github.repository }}" in
+            lufox-digital/skill-repo-skill | netresearch/skill-repo-skill)
+              echo "Self-validation: using the working copy under test"
+              bash skills/skill-repo/scripts/validate-skill.sh .
+              ;;
+            *)
+              bash .skill-repo-tools/skills/skill-repo/scripts/validate-skill.sh .
+              ;;
+          esac
 
       # Root plugin.json (Agent Plugins 1.0.0) is the source of truth for the
       # shared metadata. No-op in repos that have not adopted it yet.

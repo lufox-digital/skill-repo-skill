@@ -1449,6 +1449,10 @@ check "ci: a green run replaced by a newer failed run fails" "failed: wcag" \
     "$(ci_status "$( { cr wcag success 2026-11-01T10:00:00Z; cr wcag failure 2026-11-01T11:00:00Z; } | runs)")"
 check "ci: a failure of another check still fails (control)" "failed: lint" \
     "$(ci_status "$( { cr wcag success 2026-11-01T10:00:00Z; cr lint failure 2026-11-01T09:00:00Z; } | runs)")"
+check "ci: a skipped run does not replace an older failure" "failed: wcag" \
+    "$(ci_status "$( { cr wcag failure 2026-11-01T10:00:00Z; cr wcag skipped 2026-11-01T11:00:00Z; } | runs)")"
+check "ci: a check that only skipped is success (control)" success \
+    "$(ci_status "$( { cr wcag skipped 2026-11-01T11:00:00Z; } | runs)")"
 check "ci: a newer pending run reports pending" "pending(1)" \
     "$(ci_status "$( { cr wcag failure 2026-11-01T10:00:00Z; jq -nc '{name:"wcag",status:"in_progress",conclusion:null,started_at:"2026-11-01T11:00:00Z"}'; } | runs)")"
 check "ci: a queued run without a start time counts as newest" "pending(1)" \

@@ -28,6 +28,8 @@ Located in `.github/workflows/`, these are called by other skill repos via `uses
 - **`ci-python.yml`** -- Reusable Python lint/test pipeline.
 - **`tests.yml`** -- Runs a skill repo's own suite under `tests/` and `skills/*/scripts/tests/`: shell, Python, and PHP (PHP toolchain and `composer install` only when the PHP glob matches). Reports whether a repo shipping scripts (`skills/*/scripts/`, a root `scripts/`, `skills/*/checker/`) ran any test at all; fatal only when the caller sets `require_tests`.
 
+The jobs of `tests.yml`, `validate.yml` and `eval-validate.yml` skip on a push by `github-merge-queue[bot]`, because the `merge_group` run tested the same commit. In a repository with a merge queue, a caller that runs on `push` therefore needs `merge_group` as well; every other push runs the jobs.
+
 Auto-merge for Dependabot/Renovate PRs is delegated to `lufox-digital/.github/.github/workflows/auto-merge-deps.yml@main` via the local caller `auto-merge-deps.yml` (template-managed); it is **not** hosted in this repo.
 
 #### Caller workflow pattern
@@ -41,6 +43,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 jobs:
   validate:
     uses: lufox-digital/skill-repo-skill/.github/workflows/validate.yml@main
