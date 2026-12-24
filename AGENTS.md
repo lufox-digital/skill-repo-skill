@@ -102,7 +102,7 @@ The `release.yml` workflow triggers on `v*` tags, validates that the tag matches
 **auto-merge for dependency PRs** -- lives in the org-level `lufox-digital/.github` repo, not here. Skill repos call it with `uses: lufox-digital/.github/.github/workflows/auto-merge-deps.yml@main`:
 
 - Triggers on PRs from `dependabot[bot]` or `renovate[bot]`
-- Auto-approves, waits for all CI checks to pass, then merges
+- Auto-approves, waits for all CI checks to pass, then merges. For a Renovate PR on a merge-queue branch it ends after the approval, and `central-merge-queue.yml` of `lufox-digital/.github` enqueues the PR once every check is green
 
 ### This Repo's Own CI
 
