@@ -122,9 +122,11 @@ gh_ci_status() { # check-runs JSON on stdin -> the "CI on default" value.
     # run after it, a re-run). Counting every run reported a failure that a
     # later run of the same check had already replaced
     # (a skill repository, WCAG AA contrast, 2026-11-18). A run with
-    # no start time yet is queued, so it counts as the newest.
+    # no start time yet is queued, so it counts as the newest. A skipped run
+    # tested nothing, so it never replaces a run that did: on a push by the
+    # merge queue the shared workflows skip what the merge_group run tested.
     jq -r '[.check_runs[]] as $all
-        | [$all | group_by(.name)[] | max_by(.started_at // "9999")] as $r
+        | [$all | group_by(.name)[] | max_by([.conclusion != "skipped", .started_at // "9999"])] as $r
         | ([$r[] | select(.status != "completed")] | length) as $pending
         | ([$r[] | select(.status == "completed"
             and (.conclusion | IN("success","skipped","neutral") | not)) | .name]) as $failed
