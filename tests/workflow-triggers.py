@@ -121,8 +121,12 @@ def check_validator_choice() -> None:
                 text=True,
                 check=False,
             )
-            last = result.stdout.splitlines()[-1:]
-            check(f"validate.yml in {repository} runs the {expected}", [expected], last)
+            actual = [result.returncode, *result.stdout.splitlines()[-1:]]
+            check(
+                f"validate.yml in {repository} runs the {expected}",
+                [0, expected],
+                actual,
+            )
 
 
 def main() -> int:
