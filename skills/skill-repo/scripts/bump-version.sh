@@ -46,8 +46,10 @@ REPO_DIR=""
 VERSION=""
 APPLY=0
 
+USAGE="Usage: bump-version.sh [--repo DIR] <version> [--apply]"
+
 usage() {
-  echo "Usage: bump-version.sh [--repo DIR] <version> [--apply]" >&2
+  echo "$USAGE" >&2
   exit 1
 }
 
@@ -63,7 +65,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      usage
+      echo "$USAGE"
+      exit 0
       ;;
     -*)
       echo "ERROR: unknown option $1" >&2

@@ -250,7 +250,7 @@ for t in tests/*.py; do python3 "$t" || { echo "FAILED: $t"; rc=1; }; done
 - `agent-evidence.py`: captured ATIF/Claude evidence, completion and failure paths, Unicode, artifact integrity and path confinement.
 - `validate-evals.sh`, `run-ab-evals.sh`: the eval validator on the three eval formats, and the A/B runner's provenance, sampling, gates and argument handling.
 - `fleet-release.sh`, `roll-changelog.sh`, `migrate-licensing.sh`, `release-archive-layout.sh`: the fleet release driver offline, the changelog roll, the licensing migration on throwaway repositories, and the archive layout and contents `release.yml` builds.
-- `usage-text.sh`, `audit-skills.sh`, `renovate-custom-manager.py`: `--help` output of the shipped scripts, `scripts/audit-skills.sh`, and the Renovate regex manager in `renovate.json`.
+- `usage-text.sh`, `pre-commit-hooks.sh`, `audit-skills.sh`, `renovate-custom-manager.py`: `--help` output of the shipped scripts, when the `validate-skill` hook runs, `scripts/audit-skills.sh`, and the Renovate regex manager in `renovate.json`.
 - `run-hook.sh`: the entry point of the pre-commit hooks: the script from `main`, the fallback to the pinned copy, and a commit in a linked worktree.
 - `validate-python-lint.sh`: the "Python lint" step of `validate.yml` on fixture repositories, including the ty type check and its exclusion of `.skill-repo-tools`.
 
