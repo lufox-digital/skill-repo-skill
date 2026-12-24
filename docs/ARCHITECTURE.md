@@ -41,6 +41,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 jobs:
   validate:
     uses: lufox-digital/skill-repo-skill/.github/workflows/validate.yml@main
