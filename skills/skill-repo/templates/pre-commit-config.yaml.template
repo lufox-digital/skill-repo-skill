@@ -37,7 +37,8 @@ repos:
       - id: betterleaks
 
   # From the first release that has scripts/run-hook.sh on, these hooks run the
-  # check scripts from main, so this `rev:` needs no further update.
+  # check scripts from main. This `rev:` then needs raising only for a new hook
+  # or a changed hook entry in .pre-commit-hooks.yaml.
   - repo: https://github.com/lufox-digital/skill-repo-skill
     rev: v4.5.3
     hooks:

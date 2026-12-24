@@ -15,8 +15,8 @@
 #
 # Each hook runs the corresponding script of skills/skill-repo/scripts/ in its
 # version on main. scripts/run-hook.sh loads it and falls back to the copy of
-# the pinned rev when it cannot, for example offline. A changed check therefore
-# needs no new rev.
+# the pinned rev when it cannot, for example offline. A changed check
+# script therefore needs no new rev; a change in this file does.
 #
 # The hooks intentionally do NOT receive the staged-file list
 # (pass_filenames: false) — the underlying scripts operate on the whole repo

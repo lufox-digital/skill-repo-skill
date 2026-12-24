@@ -80,6 +80,7 @@ PY
 server=$!
 trap 'kill "$server" 2>/dev/null; rm -rf "$WORK"' EXIT
 for _ in $(seq 50); do [ -s "$WORK/port" ] && break; sleep 0.1; done
+[ -s "$WORK/port" ] || { echo "  FAIL the HTTP server did not start"; exit 1; }
 url="http://127.0.0.1:$(cat "$WORK/port")/error"
 check "the body of an HTTP error is not run" "pinned x" "$(run x)"
 url="http://127.0.0.1:$(cat "$WORK/port")/slow"
