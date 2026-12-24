@@ -112,7 +112,7 @@ skill_version_of() {
         for manifest in "$dir/.claude-plugin/plugin.json" "$dir/plugin.json" "$dir/composer.json"; do
             if [[ -f "$manifest" ]]; then
                 local version
-                version=$(python3 -c "
+                version=$(python3 -I -c "
 import json, sys
 try:
     print(json.load(open(sys.argv[1])).get('version') or '')
@@ -140,7 +140,7 @@ SKILL_VERSION=$(skill_version_of "$(cd "$(dirname "$SKILL_FILE")" && pwd)")
 #   evals_query field <index> <key>
 # Both a top-level array and an {"evals": [...]} wrapper are accepted.
 evals_query() {
-    python3 - "$EVALS_FILE" "$@" <<'PYEOF'
+    python3 -I - "$EVALS_FILE" "$@" <<'PYEOF'
 import json
 import sys
 
@@ -375,7 +375,7 @@ majority_pass() { # majority_pass <kind> <pattern> <file...>
 # a sample whose completion never happened -- are dropped rather than counted
 # as failures, for the same reason a non-answer is not a refutation.
 expectation_majority() { # expectation_majority <n-without> <without...> <with...>
-    python3 - "$@" <<'PYEOF'
+    python3 -I - "$@" <<'PYEOF'
 import re
 import sys
 
@@ -632,7 +632,7 @@ export AB_OUT="$RESULTS_DIR/ab-results.json" \
     AB_UNMEASURED="$AB_UNMEASURED_VALUE" \
     AB_NO_DELTA="$AB_NO_DELTA_VALUE"
 
-python3 <<'PYEOF'
+python3 -I <<'PYEOF'
 import json
 import os
 

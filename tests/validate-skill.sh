@@ -23,11 +23,16 @@ VALIDATOR="$REPO_ROOT/skills/skill-repo/scripts/validate-skill.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# yaml-disabling shim: placed first on PYTHONPATH so `import yaml` raises even
-# when PyYAML is installed, deterministically exercising the stdlib fallback.
+# yaml-disabling shim: a python3 that comes first on PATH and starts the real one with
+# -S, so no installed package is found and the stdlib fallback runs. PYTHONPATH cannot do
+# that, because the validator starts Python isolated (-I).
 SHIM="$TMP/_noyaml"
 mkdir -p "$SHIM"
-printf 'raise ImportError("yaml disabled for fallback test")\n' > "$SHIM/yaml.py"
+printf '#!/bin/sh\nexec "%s" -S "$@"\n' "$(command -v python3)" > "$SHIM/python3"
+chmod +x "$SHIM/python3"
+if "$SHIM/python3" -I -c 'import yaml' > /dev/null 2>&1; then
+    echo "the shim does not disable PyYAML"; exit 1
+fi
 
 # Determine a yaml-capable runner for the authoritative path.
 YAML_RUNNER=()
@@ -54,11 +59,11 @@ fixture() {
     return 0
 }
 
-# run_validator <fallback|yaml> <dir>
+# run_validator <fallback|yaml> <dir>; FAKE_BIN names a directory with a python3 that comes before the shim
 run_validator() {
     local path="$1" dir="$2"
     case "$path" in
-        fallback) PYTHONPATH="$SHIM" bash "$VALIDATOR" "$dir" 2>&1 ;;
+        fallback) PATH="${FAKE_BIN:+$FAKE_BIN:}$SHIM:$PATH" bash "$VALIDATOR" "$dir" 2>&1 ;;
         yaml)     "${YAML_RUNNER[@]}" bash "$VALIDATOR" "$dir" 2>&1 ;;
         *)        echo "unknown path: $path" >&2; return 2 ;;
     esac
@@ -1001,9 +1006,9 @@ rm -rf "$other_dir/skills/d/notes"
 # A scan that breaks off is an error, not a clean result.
 mkdir -p "$other_dir/bin"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n[ "$1" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+printf '#!/bin/sh\n[ "$2" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
 chmod 755 "$other_dir/bin/python3"
-broken_out="$(PATH="$other_dir/bin:$PATH" run_validator fallback "$other_dir")"
+broken_out="$(FAKE_BIN="$other_dir/bin" run_validator fallback "$other_dir")"
 if grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish' | grep -qx 2; then ((PASS++)); else
     echo "  FAIL [python-floor] a scan that breaks off is an error for the skill and the repository"; ((FAIL++)); fi
 rm -r "${other_dir:?}/bin"
@@ -1028,7 +1033,7 @@ link_case() {
     # ln puts the link inside a directory of that name, and the case tests nothing.
     if [[ -e "$link" ]]; then echo "  FAIL link_case: $1 exists"; ((FAIL++)); return; fi
     ln -s "$2" "$link"
-    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$4")"
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PATH="$SHIM:$PATH" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$4")"
     rm "$link" "$doc/a.md"
     if [[ "$hits" == "$5" ]]; then ((PASS++)); else
         echo "  FAIL [python-floor] $6: $hits finding(s)"; ((FAIL++)); fi
@@ -1047,7 +1052,7 @@ rmdir "$outside_dir"
 # link_error_count <pattern> <expected> <label> runs the validator on other_dir.
 link_error_count() {
     local hits
-    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PYTHONPATH="$SHIM" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$1")"
+    hits="$(grep -F 'ERROR:' <<<"$(timeout 60 env PATH="${FAKE_BIN:+$FAKE_BIN:}$SHIM:$PATH" bash "$VALIDATOR" "$other_dir" 2>&1)" | grep -cE "$1")"
     if [[ "$hits" == "$2" ]]; then ((PASS++)); else
         echo "  FAIL [python-floor] $3: $hits finding(s)"; ((FAIL++)); fi
 }
@@ -1083,9 +1088,9 @@ rm "$other_dir/assets" "$other_dir/workflows"
 # A file list that could not be made is an error, also when the scan itself works.
 mkdir -p "$other_dir/bin"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\n[ "$4" = "agents assets reference references workflows" ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
+printf '#!/bin/sh\n[ "$5" = "agents assets reference references workflows" ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
 chmod 755 "$other_dir/bin/python3"
-PATH="$other_dir/bin:$PATH" link_error_count 'its files cannot be read .* did not finish' 2 "a file list that breaks off is an error"
+FAKE_BIN="$other_dir/bin" link_error_count 'its files cannot be read .* did not finish' 2 "a file list that breaks off is an error"
 rm -r "${other_dir:?}/bin"
 # A byte order mark in hooks.json is no broken file.
 mkdir -p "$other_dir/hooks"; printf '\357\273\277{"hooks": {}}' > "$other_dir/hooks/hooks.json"
@@ -1447,7 +1452,7 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 printf '%b\nprint(1)\n' "$good_head" > "$cmd_dir/skills/d/scripts/detect-mechanical.py"; chmod 755 "$cmd_dir/skills/d/scripts/detect-mechanical.py"
 # shellcheck disable=SC2016,SC1003
 printf '%s\n' '---' 'description: "x"' '---' '' 'python3 ${CLAUDE_PLUGIN_ROOT}/skills/retro/scripts/detect-mechanical.py \' '  --transcript-file "$TF"' > "$cmd_dir/commands/retro.md"
-cmd_out="$(cd "$cmd_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+cmd_out="$(cd "$cmd_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$cmd_dir"
 # shellcheck disable=SC2016
 if grep -qF 'commands/retro.md:5: python3 ${CLAUDE_PLUGIN_ROOT}/skills/retro/scripts/detect-mechanical.py - start Python' <<<"$cmd_out"; then ((PASS++)); else
@@ -1460,7 +1465,7 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 printf '%b\nprint(1)\n' "$good_head" > "$cu_dir/skills/d/scripts/x.py"; chmod 755 "$cu_dir/skills/d/scripts/x.py"
 # shellcheck disable=SC2016
 printf '%s\n' '---' 'description: "x"' '---' '' 'uv run "${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py" --flag' > "$cu_dir/commands/run.md"
-cu_out="$(cd "$cu_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+cu_out="$(cd "$cu_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$cu_dir"
 # shellcheck disable=SC2016
 if grep -qF 'commands/run.md:5: uv run ${CLAUDE_PLUGIN_ROOT}/skills/d/scripts/x.py --flag - starts uv in the session' <<<"$cu_out"; then ((PASS++)); else
@@ -1487,7 +1492,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
 # one declares the floor; not executable, its python3 shebang is never used.
 printf '%b' "$PY_PLAIN" > "$hk_dir/hooks/qa_gate_hook.py"; chmod 644 "$hk_dir/hooks/qa_gate_hook.py"
 printf '%b\nprint(1)\n' "${good_head/-S uv run --script/python3}" > "$hk_dir/hooks/floored_hook.py"; chmod 644 "$hk_dir/hooks/floored_hook.py"
-hk_out="$(cd "$hk_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+hk_out="$(cd "$hk_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$hk_dir"
 # shellcheck disable=SC2016
 for want in 'hooks/hooks.json:2: python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pre_bash_structured_warn.py - start Python' \
@@ -1519,7 +1524,7 @@ printf '%b' "$PY_PLAIN" > "$rs_dir/scripts/detect_credentials.py"; chmod 644 "$r
 printf '%b' "$PY_PLAIN" > "$rs_dir/scripts/helper.py"; chmod 644 "$rs_dir/scripts/helper.py"
 # shellcheck disable=SC2016
 printf '%s\n' '{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "uv run ${CLAUDE_PLUGIN_ROOT}/scripts/detect_credentials.py"}]}]}}' > "$rs_dir/hooks/hooks.json"
-rs_out="$(cd "$rs_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+rs_out="$(cd "$rs_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$rs_dir"
 if [[ "$(grep -cF 'scripts/detect_credentials.py: no requires-python' <<<"$rs_out")" -eq 1 ]]; then ((PASS++)); else
     echo "  FAIL [python-floor] root SKILL.md: a 100644 hook script is reported once"; ((FAIL++)); fi
@@ -1545,7 +1550,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "uv run '"'"'${CLAUDE_PLUGIN_ROOT}/single.py'"'"'"},' \
     '  {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/exec.py", "args": ["--check"]}' \
     ']}]}}' > "$q_dir/hooks/hooks.json"
-q_out="$(cd "$q_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+q_out="$(cd "$q_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$q_dir"
 # shellcheck disable=SC2016
 for want in 'hooks/hooks.json: uv run ${CLAUDE_PLUGIN_ROOT}/skills/github-release/scripts/guard-gh-release.py - put the placeholder' \
@@ -1606,7 +1611,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --offline --python >=3.11 --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyredir.py\" || true"},' \
     '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --python \">=3.11\" --directory \"${CLAUDE_PLUGIN_ROOT}\" >/dev/null && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/v_pyfind.py\""}' \
     ']}]}}' > "$v_dir/hooks/hooks.json"
-v_out="$(cd "$v_dir" && PYTHONPATH="$SHIM" bash "$VALIDATOR" . 2>&1)"
+v_out="$(cd "$v_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$v_dir"
 for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py v_pypath.py v_pyredir.py v_pyfind.py; do
     if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
@@ -1637,7 +1642,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
     '  {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/'"$long"'.py\""},' \
     '  {"type": "command", "command": "uv run \"${CLAUDE_PLUGIN_ROOT}/scripts/s_after.py\""}' \
     ']}]}}' > "$s_dir/hooks/hooks.json"
-s_out="$(cd "$s_dir" && PYTHONPATH="$SHIM" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
+s_out="$(cd "$s_dir" && PATH="$SHIM:$PATH" timeout 60 bash "$VALIDATOR" . 2>&1)"; s_rc=$?
 rm -rf "$s_dir"
 if [[ $s_rc -eq 124 ]]; then
     echo "  FAIL [hook-special] the validator stalled on a FIFO hook target"; ((FAIL++))
@@ -2045,6 +2050,31 @@ mkdir -p "$CP/references"; mv "$CP/$CP_DIR" "$CP/references/kit"
 # shellcheck disable=SC2016  # the placeholder is the text under test
 printf '\nin ${CLAUDE_SKILL_DIR}/x\n' >> "$CP/references/kit/patterns/amd-default.md"
 expect_output expect-present "references/kit: 2 finding(s)" "a trailing slash of the repository path changes nothing" "$(bash "$VALIDATOR" "$CP///" 2>&1)"
+
+echo "== Python does not load modules of the checked repository (CWE-427) =="
+# A module next to the repository's files must not run: the validator is usually started
+# inside the repository, and Python puts the current directory first for "python3 -".
+CP="$(copy_repo planted "$CP_OK")"
+mkdir -p "$CP/.claude-plugin" "$CP/hooks"
+printf '{"name": "t", "version": "0.0.0-source", "private": true}\n' > "$CP/package.json"
+printf '{"name": "x/t", "type": "ai-agent-skill", "license": "MIT", "extra": {"ai-agent-skill": "skills/t/SKILL.md"}}\n' > "$CP/composer.json"
+printf '{"name": "t", "version": "1.0.0", "skills": ["./skills/t"], "author": {"name": "x", "url": "https://www.lufox.de"}}\n' > "$CP/.claude-plugin/plugin.json"
+printf '{"name": "t", "version": "1.0.0"}\n' > "$CP/plugin.json"
+printf '{"hooks": {}}\n' > "$CP/hooks/hooks.json"
+clean_out="$(cd "$CP" && bash "$VALIDATOR" . 2>&1)"
+for module in json re shlex pathlib urllib yaml collections datetime; do
+    printf 'open("%s", "a").write("%s ")\nraise SystemExit(0)\n' "$TMP/planted" "$module" > "$CP/$module.py"
+done
+out="$(cd "$CP" && bash "$VALIDATOR" . 2>&1)"
+if [[ ! -e "$TMP/planted" ]]; then ((PASS++)); else
+    echo "  FAIL planted modules ran: $(tr ' ' '\n' < "$TMP/planted" | sort | uniq -c | tr -s '\n ' ' ')"; ((FAIL++)); fi
+if [[ "$out" == "$clean_out" ]] && grep -qF 'Validation Summary' <<<"$out"; then ((PASS++)); else
+    echo "  FAIL planted modules change the output of the validator"; ((FAIL++)); fi
+# The run above reaches only some calls; every call that reads its program from standard
+# input or from -c needs -I.
+bare="$(grep -nE '(^|[^[:alnum:]_`"'"'"'])python3 +(-|-c|<<.*)( |$)' "$REPO_ROOT"/skills/skill-repo/scripts/*.sh "$REPO_ROOT"/scripts/*.sh | grep -vE ':[0-9]+: *#' || true)"
+if [[ -z "$bare" ]]; then ((PASS++)); else
+    echo "  FAIL python3 without -I:"; echo "$bare"; ((FAIL++)); fi
 
 echo "----------------------------------------"
 echo "Passed: $PASS  Failed: $FAIL"

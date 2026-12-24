@@ -84,10 +84,10 @@ PLUGIN_DOC_DIRS=(agents assets reference references workflows)
 # or to a directory outside the repository or above it is printed itself, and so is the
 # owner when the search breaks off: py_floor_scan reports every entry that is no file.
 agent_docs() {
-    local f
+    local owner="$1" f
     local -a owners=()
     for f in ${SKILL_FILES[@]+"${SKILL_FILES[@]}"}; do owners+=("$(dirname "$f")"); done
-    python3 - "$REPO_DIR" "$1" "${PLUGIN_DOC_DIRS[*]}" ${owners[@]+"${owners[@]}"} <<'PYEOF' 2>/dev/null || printf '%s\0' "${1:-$REPO_DIR}"
+    python3 -I - "$REPO_DIR" "$owner" "${PLUGIN_DOC_DIRS[*]}" ${owners[@]+"${owners[@]}"} <<'PYEOF' 2>/dev/null || printf '%s\0' "${owner:-$REPO_DIR}"
 import os, sys
 
 repo, wanted, root_dirs, *owners = sys.argv[1:]
@@ -156,7 +156,7 @@ COPY_HITS=()
 # third_party_copies prints `BAD <message>` or `COPY <path> <source> <reason>` per entry.
 third_party_copies() {
     # On a line of its own: the check can stop within a line.
-    python3 - "$REPO_DIR" "$COPIES_FILE" "${PLUGIN_DOC_DIRS[*]}" <<'PYEOF' 2>/dev/null || printf '\nBAD %s\n' "$COPIES_FILE: the check of the declaration did not finish"
+    python3 -I - "$REPO_DIR" "$COPIES_FILE" "${PLUGIN_DOC_DIRS[*]}" <<'PYEOF' 2>/dev/null || printf '\nBAD %s\n' "$COPIES_FILE: the check of the declaration did not finish"
 import json, os, re, sys
 from urllib.parse import urlsplit
 
@@ -354,9 +354,11 @@ placeholder_note_report() {
 # hooks.json names, since a hook starts them on every matching tool call.
 # Calls count when they name any script the repository ships.
 py_floor_scan() {
+    local repo_dir="$1" skill_dir="$2"
+    shift 2
     # The documents go through a descriptor: as arguments, a long list exceeds
     # the limit of the system. A scan that did not finish is a finding (FAILED).
-    python3 - "$1" "$2" 3< <(shift 2; (( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED python3 did not run the check"
+    python3 -I - "$repo_dir" "$skill_dir" 3< <((( $# == 0 )) || printf '%s\0' "$@") <<'PYEOF' 2>/dev/null || echo "FAILED python3 did not run the check"
 import os, re, shlex, sys
 from pathlib import Path
 
@@ -1222,7 +1224,7 @@ validate_skill_md() {
             # reported (sentinel __PARSE_ERROR__), not silently re-parsed by the
             # fallback. The stdlib-only fallback runs solely when PyYAML is
             # absent, so the script still works with just python3.
-            desc=$(FRONTMATTER="$frontmatter" python3 <<'PYEOF' 2>/dev/null || echo "__PARSE_ERROR__"
+            desc=$(FRONTMATTER="$frontmatter" python3 -I <<'PYEOF' 2>/dev/null || echo "__PARSE_ERROR__"
 import os, re, sys
 
 fm = os.environ["FRONTMATTER"]
@@ -1774,7 +1776,7 @@ if [[ -f "$REPO_DIR/composer.json" ]]; then
     fi
 
     # License SPDX expression
-    COMP_LICENSE=$(python3 - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo ""
+    COMP_LICENSE=$(python3 -I - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo ""
 import json, sys
 with open(f'{sys.argv[1]}/composer.json', 'r') as f:
     lic = json.load(f).get('license', '')
@@ -1795,7 +1797,7 @@ PYEOF
     # Name must match the repository name, under the vendor lufox. Packages that
     # exist under the vendor netresearch keep it: a new vendor would be a new
     # package on Packagist (references/composer-setup.md, "Renaming the package").
-    COMP_NAME=$(python3 - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo ""
+    COMP_NAME=$(python3 -I - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo ""
 import json, sys
 with open(f'{sys.argv[1]}/composer.json', 'r') as f:
     print(json.load(f).get('name', ''))
@@ -1828,7 +1830,7 @@ PYEOF
     fi
 
     # ai-agent-skill extra path(s) exist (supports both string and array values)
-    SKILL_PATH_ERRORS=$(python3 - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo "ERROR"
+    SKILL_PATH_ERRORS=$(python3 -I - "$REPO_DIR" <<'PYEOF' 2>/dev/null || echo "UNREADABLE"
 import json, os, sys
 repo_dir = sys.argv[1]
 data = json.load(open(os.path.join(repo_dir, 'composer.json')))
@@ -1846,7 +1848,7 @@ PYEOF
 )
     if [[ "$SKILL_PATH_ERRORS" == "MISSING" ]]; then
         error "composer.json missing extra.ai-agent-skill"
-    elif [[ "$SKILL_PATH_ERRORS" == "ERROR" ]]; then
+    elif [[ "$SKILL_PATH_ERRORS" == "UNREADABLE" ]]; then
         error "composer.json extra.ai-agent-skill could not be parsed"
     else
         while IFS= read -r line; do
@@ -1868,7 +1870,7 @@ fi
 # key; it was a warning until each of them carried it, and is an error since.
 # An unparseable package.json stays a warning: npm itself refuses to publish it.
 if [[ -f "$REPO_DIR/package.json" ]]; then
-    PKG_PRIVATE=$(python3 - "$REPO_DIR/package.json" <<'PYEOF' 2>/dev/null || echo "UNREADABLE"
+    PKG_PRIVATE=$(python3 -I - "$REPO_DIR/package.json" <<'PYEOF' 2>/dev/null || echo "UNREADABLE"
 import json, sys
 try:
     with open(sys.argv[1], encoding='utf-8') as f:
@@ -1899,13 +1901,13 @@ if [[ -f "$PLUGIN_FILE" ]]; then
     success "plugin.json exists"
 
     # Name matches SKILL.md name (only for single-skill repos)
-    PLUGIN_NAME=$(python3 - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo ""
+    PLUGIN_NAME=$(python3 -I - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo ""
 import json, sys
 with open(sys.argv[1], 'r') as f:
     print(json.load(f).get('name', ''))
 PYEOF
 )
-    SKILL_COUNT=$(python3 - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "1"
+    SKILL_COUNT=$(python3 -I - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "1"
 import json, sys
 with open(sys.argv[1], 'r') as f:
     print(len(json.load(f).get('skills', [])))
@@ -1922,7 +1924,7 @@ PYEOF
     fi
 
     # Skills is array
-    SKILLS_TYPE=$(python3 - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "unknown"
+    SKILLS_TYPE=$(python3 -I - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "unknown"
 import json, sys
 with open(sys.argv[1], 'r') as f:
     s = json.load(f).get('skills')
@@ -1933,7 +1935,7 @@ PYEOF
         success "plugin.json skills is array"
 
         # Check each skill path exists as directory
-        MISSING_PATHS=$(python3 - "$PLUGIN_FILE" "$REPO_DIR" <<'PYEOF' 2>/dev/null || true
+        MISSING_PATHS=$(python3 -I - "$PLUGIN_FILE" "$REPO_DIR" <<'PYEOF' 2>/dev/null || true
 import json, os, sys
 with open(sys.argv[1], 'r') as f:
     data = json.load(f)
@@ -1955,7 +1957,7 @@ PYEOF
     fi
 
     # Author URL
-    AUTHOR_URL=$(python3 - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo ""
+    AUTHOR_URL=$(python3 -I - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo ""
 import json, sys
 with open(sys.argv[1], 'r') as f:
     print(json.load(f).get('author', {}).get('url', ''))
@@ -1980,7 +1982,7 @@ PYEOF
     # claude.ai marketplace import strips it and warns once per plugin, and a
     # reviewer re-added it once after it was removed (see
     # references/agent-plugins-compat.md). It belongs in composer.json only.
-    HAS_SUPPORT=$(python3 - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "unreadable"
+    HAS_SUPPORT=$(python3 -I - "$PLUGIN_FILE" <<'PYEOF' 2>/dev/null || echo "unreadable"
 import json, sys
 with open(sys.argv[1], 'r') as f:
     data = json.load(f)
@@ -2016,7 +2018,7 @@ fi
 # not a repo still waiting its turn.
 PORTABLE_FILE="$REPO_DIR/plugin.json"
 if [[ -f "$PORTABLE_FILE" ]]; then
-    PORTABLE_REPORT=$(python3 - "$PORTABLE_FILE" "$PLUGIN_FILE" "$REPO_DIR" <<'PYEOF' 2>&1 || true
+    PORTABLE_REPORT=$(python3 -I - "$PORTABLE_FILE" "$PLUGIN_FILE" "$REPO_DIR" <<'PYEOF' 2>&1 || true
 import json
 import os
 import re

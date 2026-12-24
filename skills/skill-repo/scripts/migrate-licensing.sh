@@ -78,7 +78,7 @@ MITEOF
         # Each notice on its own: a licence can carry several, and one that is
         # already current must not stop the others from being extended. A
         # notice that starts in the current year stays a single year.
-        python3 - "$REPO_DIR/LICENSE-MIT" "$CURRENT_YEAR" << 'PYEOF'
+        python3 -I - "$REPO_DIR/LICENSE-MIT" "$CURRENT_YEAR" << 'PYEOF'
 import re, sys
 path, now = sys.argv[1], sys.argv[2]
 def extend(m):
@@ -154,7 +154,7 @@ CCEOF
 # repository that has no root manifest yet gets the copy edited directly.
 # Each file keeps its own indentation, so the edit is one line and not a
 # reformat of the whole document.
-python3 - "$REPO_DIR" << 'PYEOF'
+python3 -I - "$REPO_DIR" << 'PYEOF'
 import json, os, re, sys
 repo_dir = sys.argv[1]
 
@@ -191,7 +191,7 @@ fi
 
 # 5. Update README.md license section
 if [[ -f "$REPO_DIR/README.md" ]]; then
-    python3 - "$REPO_DIR" << 'PYEOF'
+    python3 -I - "$REPO_DIR" << 'PYEOF'
 import re, sys
 
 repo_dir = sys.argv[1] if len(sys.argv) > 1 else "."
