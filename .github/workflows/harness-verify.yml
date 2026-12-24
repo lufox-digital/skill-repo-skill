@@ -71,7 +71,7 @@ jobs:
             # shellcheck disable=SC2016
             grep -oP '`composer ([\w:.-]+)`' AGENTS.md 2>/dev/null | tr -d '`' | while read -r cmd; do
               SCRIPT="${cmd#composer }"
-              if ! python3 -c "import json,sys; d=json.load(open('composer.json')); sys.exit(0 if '$SCRIPT' in d.get('scripts',{}) else 1)" 2>/dev/null; then
+              if ! python3 -I -c "import json,sys; d=json.load(open('composer.json')); sys.exit(0 if '$SCRIPT' in d.get('scripts',{}) else 1)" 2>/dev/null; then
                 echo "::warning file=AGENTS.md::Documented command '$cmd' not found in composer.json scripts"
               fi
             done
@@ -80,7 +80,7 @@ jobs:
             # shellcheck disable=SC2016
             grep -oP '`npm run ([\w:.-]+)`' AGENTS.md 2>/dev/null | tr -d '`' | while read -r cmd; do
               SCRIPT="${cmd#npm run }"
-              if ! python3 -c "import json,sys; d=json.load(open('package.json')); sys.exit(0 if '$SCRIPT' in d.get('scripts',{}) else 1)" 2>/dev/null; then
+              if ! python3 -I -c "import json,sys; d=json.load(open('package.json')); sys.exit(0 if '$SCRIPT' in d.get('scripts',{}) else 1)" 2>/dev/null; then
                 echo "::warning file=AGENTS.md::Documented command '$cmd' not found in package.json scripts"
               fi
             done
@@ -88,8 +88,8 @@ jobs:
 
       - name: Check for documentation drift
         run: |
-          if git diff --name-only HEAD~1 2>/dev/null | grep -qE '(Makefile|composer\.json|package\.json|\.github/workflows/)'; then
-            if ! git diff --name-only HEAD~1 | grep -q 'AGENTS.md'; then
+          if grep -qE '(Makefile|composer\.json|package\.json|\.github/workflows/)' < <(git diff --name-only HEAD~1 2>/dev/null); then
+            if ! grep -q 'AGENTS.md' < <(git diff --name-only HEAD~1); then
               echo "::warning::Build/CI files changed but AGENTS.md was not updated — check for drift"
             fi
           fi

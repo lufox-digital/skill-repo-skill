@@ -156,8 +156,8 @@ jobs:
           PLUGIN_FILE=".claude-plugin/plugin.json"
 
           # --- Validate version ---
-          PLUGIN_VERSION=$(python3 -c "import json; print(json.load(open('$PLUGIN_FILE'))['version'])")
-          PLUGIN_NAME=$(python3 -c "import json; print(json.load(open('$PLUGIN_FILE'))['name'])")
+          PLUGIN_VERSION=$(python3 -I -c "import json; print(json.load(open('$PLUGIN_FILE'))['version'])")
+          PLUGIN_NAME=$(python3 -I -c "import json; print(json.load(open('$PLUGIN_FILE'))['name'])")
           TAG_BARE="${TAG_VERSION#v}"
           if [[ "$TAG_BARE" != "$PLUGIN_VERSION" ]]; then
             echo "::error file=$PLUGIN_FILE::Tag $TAG_VERSION does not match plugin.json version $PLUGIN_VERSION"
@@ -166,7 +166,7 @@ jobs:
           echo "Version validated: $TAG_VERSION"
 
           # --- Discover skills from plugin.json ---
-          SKILL_PATHS=$(python3 -c "
+          SKILL_PATHS=$(python3 -I -c "
           import json
           data = json.load(open('$PLUGIN_FILE'))
           skills = data.get('skills', [])
@@ -183,7 +183,7 @@ jobs:
             local src="$1" dst="$2"
             for item in SKILL.md references scripts checker assets templates examples; do
               if [[ -e "$src/$item" ]]; then
-                cp -r "$src/$item" "$dst/"
+                cp -R "$src/$item" "$dst/"
               fi
             done
             [[ -f "$src/checkpoints.yaml" ]] && cp "$src/checkpoints.yaml" "$dst/"
@@ -286,10 +286,10 @@ jobs:
           done <<< "$SKILL_PATHS"
 
           cp LICENSE-MIT LICENSE-CC-BY-SA-4.0 "$PLUGIN_DIST/" 2>/dev/null || true
-          [[ -d ".claude-plugin" ]] && cp -r .claude-plugin "$PLUGIN_DIST/"
-          [[ -d "hooks" ]] && cp -r hooks "$PLUGIN_DIST/"
+          [[ -d ".claude-plugin" ]] && cp -R .claude-plugin "$PLUGIN_DIST/"
+          [[ -d "hooks" ]] && cp -R hooks "$PLUGIN_DIST/"
           if [[ -d "scripts" ]]; then
-            cp -r scripts "$PLUGIN_DIST/"
+            cp -R scripts "$PLUGIN_DIST/"
             find "$PLUGIN_DIST/scripts" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
           fi
 
@@ -367,7 +367,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -f composer.json ] || { echo "No composer.json, nothing to check."; exit 0; }
-          NAME=$(python3 -c "import json; print(json.load(open('composer.json'))['name'])")
+          NAME=$(python3 -I -c "import json; print(json.load(open('composer.json'))['name'])")
           CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 --retry-delay 5 "https://repo.packagist.org/p2/${NAME}.json")
           if [ "$CODE" = "404" ]; then
             echo "::error::Composer package ${NAME} is not registered on Packagist; 'composer require ${NAME}' fails. Submit https://github.com/${GITHUB_REPOSITORY} on packagist.org."
