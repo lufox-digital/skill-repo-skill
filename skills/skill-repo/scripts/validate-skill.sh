@@ -1255,15 +1255,14 @@ for i, line in enumerate(lines):
         continue
     val = m.group(1).strip()
     if val[:1] in ("|", ">"):
-        # Block scalar: first non-blank line that is indented into the block.
-        # A column-0 (non-indented) line is the next sibling key -> empty body.
+        # Block scalar: all lines that are indented into the block, for the length
+        # check as well. A column-0 (non-indented) line is the next sibling key.
+        block = []
         for nxt in lines[i + 1:]:
-            if not nxt.strip():
-                continue
-            if not nxt[:1].isspace():
+            if nxt.strip() and not nxt[:1].isspace():
                 break
-            desc = nxt.strip()
-            break
+            block.append(nxt.strip())
+        desc = " ".join(b for b in block if b)
     else:
         dq = re.match(r'"((?:[^"\\]|\\.)*)"[ \t]*(?:#.*)?$', val)
         sq = re.match(r"'((?:[^']|'')*)'[ \t]*(?:#.*)?$", val)

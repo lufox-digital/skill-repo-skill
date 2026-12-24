@@ -125,7 +125,7 @@ jobs:
           INPUT_FULL: ${{ inputs.full }}
         run: |
           gh api "repos/${MARKETPLACE_REPO}/contents/.claude-plugin/marketplace.json" --jq '.content' | base64 -d > /tmp/marketplace.json
-          python3 - <<'PYEOF'
+          python3 -I - <<'PYEOF'
           import datetime
           import json
           import os
@@ -231,7 +231,7 @@ jobs:
             cp scripts/ab-results/summary.md "/tmp/ab-out/${name}-summary.md" 2>/dev/null || true
             version=""
             if [[ -f "$dir/.claude-plugin/plugin.json" ]]; then
-              version=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1])).get('version', ''))" "$dir/.claude-plugin/plugin.json" || true)
+              version=$(python3 -I -c "import json, sys; print(json.load(open(sys.argv[1])).get('version', ''))" "$dir/.claude-plugin/plugin.json" || true)
             fi
             if python3 scripts/merge-ab-results.py \
                 --data-file docs/dashboard/data/results.json \

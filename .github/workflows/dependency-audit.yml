@@ -55,7 +55,7 @@ jobs:
         env:
           SCAN_PATHS_JSON: ${{ inputs.scripts-paths }}
         run: |
-          python3 - <<'PYEOF'
+          python3 -I - <<'PYEOF'
           import json
           import os
           import pathlib
@@ -123,6 +123,8 @@ jobs:
       - name: Audit dependencies
         env:
           PIP_AUDIT_ARGS: ${{ inputs.pip-audit-args }}
+          # pip-audit starts "python -m pip" itself, where no -I can be given.
+          PYTHONSAFEPATH: "1"
         run: |
           if [[ ! -s /tmp/requirements-audit.txt ]]; then
             echo "No dependencies to audit."
@@ -136,7 +138,7 @@ jobs:
           # fails here, not at compile time. --require-hashes
           # rejects any artifact not pinned by digest, --only-binary blocks
           # sdist setup scripts. Bump via .github/requirements/pip-audit.txt.
-          python3 -m venv "$RUNNER_TEMP/audit-env"
+          python3 -I -m venv "$RUNNER_TEMP/audit-env"
           "$RUNNER_TEMP/audit-env/bin/pip" install --quiet --require-hashes --only-binary :all: -r .skill-repo-ci/.github/requirements/pip-audit.txt
           # shellcheck disable=SC2086  # intentional: PIP_AUDIT_ARGS is a list of flags
           "$RUNNER_TEMP/audit-env/bin/pip-audit" -r /tmp/requirements-audit.txt $PIP_AUDIT_ARGS
