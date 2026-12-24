@@ -60,7 +60,7 @@ repos:
         always_run: true
         require_serial: true
   - repo: https://github.com/lufox-digital/skill-repo-skill
-    rev: v3.3.1
+    rev: v5.1.0
     hooks:
       - id: check-version-parity
 
