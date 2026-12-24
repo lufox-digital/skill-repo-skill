@@ -18,6 +18,8 @@ if [[ "${1:-}" == --license-model=* ]]; then
     shift
 fi
 REPO_DIR="${1:-.}"
+# The messages cut "$REPO_DIR/" off a path, so a trailing slash must not double it.
+while [[ "$REPO_DIR" == ?*/ ]]; do REPO_DIR="${REPO_DIR%/}"; done
 ERRORS=0
 WARNINGS=0
 NAME=""
@@ -138,6 +140,149 @@ for owner in owners:
 PYEOF
 }
 
+# --- Unmodified copies of third-party texts ---
+# A copy that its licence or its refresh procedure wants unmodified cannot follow
+# the rules for documented Python starts. The repository declares the directory in
+# third-party-copies.json at its root, with source and reason; the format is in
+# repository-quality-rules.md, section "Unveränderte Kopien fremder Texte". Only
+# findings of py_floor_scan about a line of a document and the placeholder note are
+# left out, and the summary names every declared directory with their number. A
+# declaration that breaks a rule is an error and exempts nothing.
+COPIES_FILE=third-party-copies.json
+COPY_DIRS=()
+COPY_TEXTS=()
+COPY_HITS=()
+
+# third_party_copies prints `BAD <message>` or `COPY <path> <source> <reason>` per entry.
+third_party_copies() {
+    # On a line of its own: the check can stop within a line.
+    python3 - "$REPO_DIR" "$COPIES_FILE" "${PLUGIN_DOC_DIRS[*]}" <<'PYEOF' 2>/dev/null || printf '\nBAD %s\n' "$COPIES_FILE: the check of the declaration did not finish"
+import json, os, re, sys
+from urllib.parse import urlsplit
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+repo, name, root_dirs = sys.argv[1:]
+KEYS = {"path", "source", "reason"}
+SEGMENT = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
+
+
+def link_to(path, stop):
+    """A link that shows the declared directory in another place: a link to it, into it or to a
+    directory above it, except hidden <x>/skills to skills/ and
+    <x>/skills/<y> to skills/<name>, as in .claude/skills."""
+    copy = os.path.realpath(os.path.join(repo, path))
+    skills = os.path.realpath(os.path.join(repo, "skills"))
+    for top, dirs, files in os.walk(repo, onerror=stop):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+        for n in dirs + files:
+            place = os.path.join(top, n)
+            if os.path.islink(place):
+                link, target = os.path.relpath(place, repo), os.path.realpath(place)
+                common = os.path.commonpath([target, copy])
+                usual = n == "skills" and target == skills or os.path.basename(top) == "skills" and os.path.dirname(target) == skills
+                if common == copy or common == target and not (link[0] == "." and usual):
+                    return ascii(link)[1:-1].replace("\\", "\\\\")
+    return None
+
+
+def has_host(source):
+    try:
+        return bool(urlsplit(source).hostname)
+    except ValueError:
+        return False
+
+
+def problem(entry, seen):
+    if not isinstance(entry, dict) or set(entry) != KEYS or not all(isinstance(v, str) for v in entry.values()):
+        return "needs exactly the texts path, source and reason"
+    path, source, reason = entry["path"], entry["source"], entry["reason"]
+    if not re.fullmatch(rf"{SEGMENT}(?:/{SEGMENT})+", path):
+        return "path must be relative to the repository; each part has only ASCII letters, digits, '.', '_' and '-' and starts with a letter, digit or '_'"
+    if path in seen:
+        return "is declared twice"
+    if not re.fullmatch(r"https://[^\s/]+/\S+", source) or not source.isprintable() or not has_host(source):
+        return "source must be the https address of the original"
+    if not reason.strip() or not reason.isprintable():
+        return "reason must be one line that says why the copy stays unmodified"
+    parts = path.split("/")
+    in_skill = parts[0] == "skills" and len(parts) > 3 and os.path.isfile(os.path.join(repo, *parts[:2], "SKILL.md"))
+    in_root = parts[0] in set(root_dirs.split()) - {"agents"}
+    if not in_skill and not in_root:
+        return "path must lie below a directory of a skill (skills/<name>/references/<copy>) or of the plugin root (references/<copy>)"
+    for i in range(len(parts)):
+        step = os.path.join(repo, *parts[: i + 1])
+        if os.path.islink(step) or not os.path.isdir(step):
+            return "path is no directory of this repository, or a link"
+    texts = 0
+
+    def stop(exc):
+        raise exc
+
+    for top, dirs, files in os.walk(os.path.join(repo, path), onerror=stop):
+        for n in dirs + files:
+            if os.path.islink(os.path.join(top, n)):
+                return "the directory contains a link, so it can show a text from elsewhere"
+            if n.casefold() == "skill.md":
+                return "the directory contains a SKILL.md, which is never exempt"
+        texts += sum(n.endswith(".md") for n in files)
+    if not texts:
+        return "the directory contains no Markdown file"
+    link = link_to(path, stop)
+    return link and f"the link {link} leads to the directory, so an agent can read the copy there without a check"
+
+
+def unique(pairs):
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise ValueError("a key occurs twice")
+    return dict(pairs)
+
+
+try:
+    with open(os.path.join(repo, name), encoding="utf-8") as fh:
+        entries = json.load(fh, object_pairs_hook=unique)
+except (OSError, ValueError) as exc:
+    print(f"BAD {name}: cannot be read as JSON, or a key occurs twice ({type(exc).__name__})")
+    sys.exit()
+if not isinstance(entries, list) or not entries:
+    print(f"BAD {name}: must be a list with at least one entry")
+    sys.exit()
+seen = set()
+for number, entry in enumerate(entries, 1):
+    bad = problem(entry, seen)
+    if bad:
+        print(f"BAD {name}: entry {number} {bad}")
+        continue
+    seen.add(entry["path"])
+    # The report prints with `echo -e`.
+    print("COPY", entry["path"], entry["source"].replace("\\", "\\\\"), entry["reason"].replace("\\", "\\\\"))
+PYEOF
+}
+
+# in_third_party_copy <path> counts a finding in a declared directory, 1 for any other path.
+in_third_party_copy() {
+    local path="$1" i
+    for i in ${COPY_DIRS[@]+"${!COPY_DIRS[@]}"}; do
+        if [[ "$path" == "${COPY_DIRS[i]}"/* ]]; then
+            COPY_HITS[i]=$((COPY_HITS[i] + 1))
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ -e "$REPO_DIR/$COPIES_FILE" || -L "$REPO_DIR/$COPIES_FILE" ]]; then
+    while read -r kind path source reason; do
+        if [[ "$kind" == COPY ]]; then
+            COPY_DIRS+=("$path")
+            COPY_TEXTS+=("unmodified copy of $source: $reason")
+            COPY_HITS+=(0)
+        elif [[ -n "$kind" ]]; then
+            error "$path $source $reason"
+        fi
+    done < <(third_party_copies)
+fi
+
 # --- Placeholder note ---
 # placeholder_note_report reads a NUL-separated file list and warns about files without the note.
 # Claude Code replaces ${CLAUDE_SKILL_DIR} in SKILL.md and in the
@@ -170,7 +315,7 @@ placeholder_note_report() {
                 if (text ~ /\$[{]?CLAUDE_SKILL_DIR([^A-Za-z0-9_]|$)/) { print NR; exit }
             }
         ' "$f") || continue
-        if [[ -n "$placeholder_line" ]]; then
+        if [[ -n "$placeholder_line" ]] && ! in_third_party_copy "${f#"$REPO_DIR"/}"; then
             warning "${f#"$REPO_DIR"/}:$placeholder_line: uses \${CLAUDE_SKILL_DIR}, which Claude Code replaces only in SKILL.md; here the shell gets it unset - add the note of repository-quality-rules.md, section \"Platzhalter in Referenzdateien\", below the heading of the file, outside any code block (in agents/*.md write \${CLAUDE_PLUGIN_ROOT}/skills/<name> instead)"
         fi
     done
@@ -914,6 +1059,10 @@ PYEOF
 py_floor_report() {
     local line
     while IFS= read -r line; do
+        case "$line" in
+            "CALL "*|"AGENTUV "*|"AGENTDIRECT "*) if in_third_party_copy "${line#* }"; then continue; fi ;;
+            *) ;;
+        esac
         case "$line" in
             "FAILED "*) error "${line#FAILED } - the check of the documented Python starts did not finish, so its findings are missing or incomplete" ;;
             "HEADER "*) error "${line#HEADER } - declare requires-python = \">=3.11\" in a PEP 723 block and the shebang '#!/usr/bin/env -S uv run --script'; see repository-quality-rules.md, section \"Python-Skripte\"" ;;
@@ -2124,6 +2273,14 @@ if [[ -f "$REPO_DIR/README.md" ]]; then
         # scheduled-job option in netresearch/skill-repo-skill#292.
     fi
 fi
+
+# --- Declared copies of third-party texts ---
+for i in ${COPY_DIRS[@]+"${!COPY_DIRS[@]}"}; do
+    echo -e "${YELLOW}EXEMPT:${NC} ${COPY_DIRS[i]}: ${COPY_HITS[i]} finding(s) about documented Python starts and the placeholder note not counted - ${COPY_TEXTS[i]}"
+    if [[ ${COPY_HITS[i]} -eq 0 ]]; then
+        warning "$COPIES_FILE: ${COPY_DIRS[i]} has no finding that the declaration leaves out - remove the entry"
+    fi
+done
 
 # --- Summary ---
 echo ""
