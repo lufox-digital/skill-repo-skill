@@ -36,9 +36,9 @@ fi
 
 # Determine a yaml-capable runner for the authoritative path.
 YAML_RUNNER=()
-if python3 -c 'import yaml' >/dev/null 2>&1; then
+if python3 -I -c 'import yaml' >/dev/null 2>&1; then
     YAML_RUNNER=(env)
-elif command -v uv >/dev/null 2>&1 && uv run --no-build --with 'pyyaml==6.0.3' python3 -c 'import yaml' >/dev/null 2>&1; then
+elif command -v uv >/dev/null 2>&1 && uv run --no-build --with 'pyyaml==6.0.3' python3 -I -c 'import yaml' >/dev/null 2>&1; then
     YAML_RUNNER=(uv run --no-build --with 'pyyaml==6.0.3')
 fi
 
@@ -2070,11 +2070,14 @@ if [[ ! -e "$TMP/planted" ]]; then ((PASS++)); else
     echo "  FAIL planted modules ran: $(tr ' ' '\n' < "$TMP/planted" | sort | uniq -c | tr -s '\n ' ' ')"; ((FAIL++)); fi
 if [[ "$out" == "$clean_out" ]] && grep -qF 'Validation Summary' <<<"$out"; then ((PASS++)); else
     echo "  FAIL planted modules change the output of the validator"; ((FAIL++)); fi
-# The run above reaches only some calls; every call that reads its program from standard
-# input or from -c needs -I.
-bare="$(grep -nE '(^|[^[:alnum:]_`"'"'"'])python3 +(-|-c|<<.*)( |$)' "$REPO_ROOT"/skills/skill-repo/scripts/*.sh "$REPO_ROOT"/scripts/*.sh | grep -vE ':[0-9]+: *#' || true)"
-if [[ -z "$bare" ]]; then ((PASS++)); else
-    echo "  FAIL python3 without -I:"; echo "$bare"; ((FAIL++)); fi
+# tests/workflow-python.sh looks for a start without -I in the scripts and workflows.
+
+echo "== A block description counts with all its lines =="
+long_line="$(printf 'x%.0s' {1..1024})"
+for style in '>-' '|'; do
+    dir="$(fixture block_long "${hdr}description: $style\n  Use when doing X\n\n  $long_line\nlicense: MIT\n---\n# T\n")"
+    expect_output expect-present "hard limit 1024" "[fallback] a second line counts in a $style block" "$(run_validator fallback "$dir")"
+done
 
 echo "----------------------------------------"
 echo "Passed: $PASS  Failed: $FAIL"
