@@ -130,6 +130,10 @@ REQUIRE_EVALS=0
 EVALS_FILE=""
 for arg in "$@"; do
   case "$arg" in
+    -h|--help)
+      sed -n '/^# Usage: /,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
     --require-evals) REQUIRE_EVALS=1 ;;
     *) EVALS_FILE="$arg" ;;
   esac

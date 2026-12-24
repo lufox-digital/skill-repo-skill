@@ -20,17 +20,21 @@
 #
 # The hooks intentionally do NOT receive the staged-file list
 # (pass_filenames: false) — the underlying scripts operate on the whole repo
-# state, not the diff. The `files:` filter only controls WHEN the hook fires.
+# state, not the diff. A `files:` filter only controls WHEN the hook fires.
+# validate-skill has none: what it reads is decided on main, a filter would be
+# the one of the pinned rev, and no filter matches a deleted file.
 
 - id: validate-skill
   name: Validate skill repo structure
   description: >-
-    Run validate-skill.sh against the repo when skill metadata changes
+    Run validate-skill.sh against the repo, whatever a commit touches. It reads every
+    Markdown file an agent reads, hooks, scripts, workflows and the metadata
     (SKILL.md, checkpoints.yaml, plugin.json, composer.json).
   entry: scripts/run-hook.sh validate-skill.sh
   language: script
   pass_filenames: false
-  files: '(^skills/.+/SKILL\.md$|^SKILL\.md$|^skills/.+/checkpoints\.yaml$|^checkpoints\.yaml$|^\.claude-plugin/plugin\.json$|^composer\.json$)'
+  always_run: true
+  stages: [pre-commit, pre-merge-commit]
   require_serial: true
 
 - id: validate-evals

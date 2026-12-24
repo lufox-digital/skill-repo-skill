@@ -53,11 +53,11 @@ repos:
     hooks:
       - id: validate-skill
         name: Validate skill repo structure
-        description: Run validate-skill.sh against the repo when skill metadata changes.
+        description: Run validate-skill.sh against the repo, whatever a commit touches.
         entry: skills/skill-repo/scripts/validate-skill.sh
         language: script
         pass_filenames: false
-        files: (^skills/.+/SKILL\.md$|^SKILL\.md$|^skills/.+/checkpoints\.yaml$|^checkpoints\.yaml$|^\.claude-plugin/plugin\.json$|^composer\.json$)
+        always_run: true
         require_serial: true
   - repo: https://github.com/lufox-digital/skill-repo-skill
     rev: v3.3.1
