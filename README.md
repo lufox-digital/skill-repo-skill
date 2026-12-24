@@ -253,11 +253,11 @@ for t in tests/*.py; do python3 "$t" || { echo "FAILED: $t"; rc=1; }; done
 - `usage-text.sh`, `audit-skills.sh`, `renovate-custom-manager.py`: `--help` output of the shipped scripts, `scripts/audit-skills.sh`, and the Renovate regex manager in `renovate.json`.
 - `run-hook.sh`: the entry point of the pre-commit hooks: the script from `main`, the fallback to the pinned copy, and a commit in a linked worktree.
 - `validate-python-lint.sh`: the "Python lint" step of `validate.yml` on fixture repositories, including the ty type check and its exclusion of `.skill-repo-tools`.
-- `workflow-triggers.py`: the events on which `tests.yml`, `validate.yml` and `eval-validate.yml` run, in this repository and in the caller template.
+- `workflow-triggers.py`: the events on which `tests.yml`, `validate.yml` and `eval-validate.yml` run or skip, in this repository and in the caller template.
 
 Each file prints a `FAIL` line naming each check that did not hold, ends with a summary line (except `audit-skills.sh`, whose failure output is its `FAIL` lines), and exits non-zero on any failure. The loop above runs every file and returns non-zero if any of them failed. Some files also print a line for each passing check (`ok`, `PASS` or `[OK]`).
 
-In CI, every push to `main`, every pull request and every merge group runs Skill Tests (`tests-caller.yml` calls the local `tests.yml`, which runs `tests/**/*.sh` and `tests/**/*.py`, each in its own log group) and Self-test (`self-test.yml`: the validator and manifest tests, this repository validated with the validator from the pull request, version parity, and the full Skill Validation job at ShellCheck severity `style`).
+In CI, every push to `main`, every pull request and every merge group runs Skill Tests (`tests-caller.yml` calls the local `tests.yml`, which runs `tests/**/*.sh` and `tests/**/*.py`, each in its own log group) and Self-test (`self-test.yml`: the validator and manifest tests, this repository validated with the validator from the pull request, version parity, and the full Skill Validation job at ShellCheck severity `style`). On a push by the merge queue, Skill Tests and Skill Validation skip, because the merge group ran them on the same commit.
 
 **Test policy:** a pull request that adds or changes behaviour of a script under `skills/skill-repo/scripts/` or `scripts/`, or of a check in a reusable workflow, adds or updates a test in `tests/` that fails without the change. Passing the existing suite is not enough for new functionality.
 

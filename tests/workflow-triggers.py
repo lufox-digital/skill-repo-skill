@@ -22,6 +22,9 @@ CALL = re.compile(
     rf"(?:{'|'.join(map(re.escape, REUSABLES))})(?:@\S+)?$",
     re.MULTILINE,
 )
+NOT_QUEUE_PUSH = (
+    "${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }}"
+)
 
 failures = 0
 
@@ -74,8 +77,21 @@ def check_triggers() -> None:
     )
 
 
+def check_queue_push() -> None:
+    """Every job skips on a push by the merge queue, and on nothing else."""
+    for name in REUSABLES:
+        jobs = section((WORKFLOWS / name).read_text("utf-8"), "jobs")
+        conditions = re.findall(r"^    if: (.*?)(?: #.*)?$", jobs, re.MULTILINE)
+        check(
+            f"{name}: the jobs skip on a push by the merge queue",
+            [NOT_QUEUE_PUSH] * len(children(jobs)),
+            conditions,
+        )
+
+
 def main() -> int:
     check_triggers()
+    check_queue_push()
     print(
         f"{failures} check(s) FAILED" if failures else "workflow-triggers: all passed"
     )

@@ -61,6 +61,10 @@ permissions:
 jobs:
   tests:
     name: Skill Tests
+    # A push by the merge queue is the commit that its merge_group run tested.
+    # A caller that runs on push in a repository with a queue needs merge_group.
+    # The actor of a push is who pushed, so a pull request cannot imitate it.
+    if: ${{ !(github.event_name == 'push' && github.actor == 'github-merge-queue[bot]') }} # zizmor: ignore[bot-conditions]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
