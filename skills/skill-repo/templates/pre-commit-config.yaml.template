@@ -36,11 +36,11 @@ repos:
     hooks:
       - id: betterleaks
 
-  # From the first release that has scripts/run-hook.sh on, these hooks run the
-  # check scripts from main. This `rev:` then needs raising only for a new hook
-  # or a changed hook entry in .pre-commit-hooks.yaml.
+  # From v5.1.0 on, these hooks run the check scripts from main. This `rev:`
+  # needs raising only for a new hook or a changed hook entry in
+  # .pre-commit-hooks.yaml.
   - repo: https://github.com/lufox-digital/skill-repo-skill
-    rev: v4.5.3
+    rev: v5.1.0
     hooks:
       - id: validate-skill
       - id: check-version-parity
