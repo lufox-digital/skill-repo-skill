@@ -130,9 +130,9 @@ jobs:
             echo "No dependencies to audit."
             exit 0
           fi
-          # Hash-locked tool env: requirements compiled with
-          # `uv pip compile --universal --generate-hashes --python-version 3.12`;
-          # the floor matters: compiled on a newer interpreter, uv drops
+          # Hash-locked tool env: requirements compiled with the command in
+          # the header of pip-audit.txt. Its --python-version=3.12 is the floor,
+          # and that matters: compiled on a newer interpreter, uv drops
           # deps whose marker excludes it (typing_extensions is required
           # by cyclonedx-python-lib only below 3.13) and the install then
           # fails here, not at compile time. --require-hashes
