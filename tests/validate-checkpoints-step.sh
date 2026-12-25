@@ -69,22 +69,26 @@ fi
 
 VALIDATOR=skills/automated-assessment/scripts/validate-checkpoints.sh
 stub() { # stub <path> <label> — a validator that refuses files containing REFUSED
-    mkdir -p "$(dirname "$1")"
+    local path="$1" label="$2"
+    mkdir -p "$(dirname "$path")"
     # shellcheck disable=SC2016 # the stub expands its own $1
-    printf '%s\n' "echo \"$2 \$1\"" '! grep -q REFUSED "$1"' > "$1"
+    printf '%s\n' "echo \"$label \$1\"" '! grep -q REFUSED "$1"' > "$path"
 }
 
 fixture() { # fixture <name> — an empty caller repository with the vendored validator
-    mkdir -p "$WORK/$1/skills/a" "$WORK/$1/skills/b"
-    stub "$WORK/$1/.skill-repo-tools/automated-assessment/$VALIDATOR" vendored
+    local name="$1"
+    mkdir -p "$WORK/$name/skills/a" "$WORK/$name/skills/b"
+    stub "$WORK/$name/.skill-repo-tools/automated-assessment/$VALIDATOR" vendored
 }
 
 checkpoints() { # checkpoints <file> <pattern>
-    printf 'mechanical:\n  - id: X-01\n    type: command\n    pattern: "%s"\n' "$2" > "$1"
+    local file="$1" pattern="$2"
+    printf 'mechanical:\n  - id: X-01\n    type: command\n    pattern: "%s"\n' "$pattern" > "$file"
 }
 
 run_step() { # run_step <name> — runs the step in the fixture, prints its exit code
-    (cd "$WORK/$1" && env -u VIRTUAL_ENV UV_PYTHON="${UV_PYTHON:-3.13}" bash -e "$STEP" > "$WORK/$1.log" 2>&1)
+    local name="$1"
+    (cd "$WORK/$name" && env -u VIRTUAL_ENV UV_PYTHON="${UV_PYTHON:-3.13}" bash -e "$STEP" > "$WORK/$name.log" 2>&1)
     echo $?
 }
 
