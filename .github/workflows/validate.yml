@@ -390,9 +390,11 @@ jobs:
           PYEOF
           # The assessment runner refuses a command outside its allowlist, and
           # such a checkpoint never runs. This validator applies the same rule.
-          # automated-assessment-skill is checked with its own copy.
+          # Only automated-assessment-skill is checked with its own copy: elsewhere
+          # a pull request could add a file of this name and replace the check.
           VALIDATOR=skills/automated-assessment/scripts/validate-checkpoints.sh
-          [[ -f "$VALIDATOR" ]] || VALIDATOR=".skill-repo-tools/automated-assessment/$VALIDATOR"
+          [[ "$GITHUB_REPOSITORY" == "lufox-digital/automated-assessment-skill" ]] \
+            || VALIDATOR=".skill-repo-tools/automated-assessment/$VALIDATOR"
           bash "$VALIDATOR" "$f" || FAILED=1
           done <<< "$CHECKPOINT_FILES"
           if [[ $FAILED -eq 1 ]]; then

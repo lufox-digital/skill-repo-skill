@@ -7,8 +7,8 @@
 # The step is extracted from the workflow and executed. A stub stands in for
 # validate-checkpoints.sh of automated-assessment-skill: it refuses a file that
 # contains "REFUSED". The cases pin that a refusal fails the step, that a later
-# valid file does not hide it, and that a repository with its own validator is
-# checked with that copy.
+# valid file does not hide it, and that only automated-assessment-skill is
+# checked with its own copy.
 #
 # WORKFLOW may point at another copy of validate.yml.
 # Needs uv on PATH and network access to PyPI. The step installs PyYAML from a
@@ -86,9 +86,10 @@ checkpoints() { # checkpoints <file> <pattern>
     printf 'mechanical:\n  - id: X-01\n    type: command\n    pattern: "%s"\n' "$pattern" > "$file"
 }
 
-run_step() { # run_step <name> — runs the step in the fixture, prints its exit code
-    local name="$1"
-    (cd "$WORK/$name" && env -u VIRTUAL_ENV UV_PYTHON="${UV_PYTHON:-3.13}" bash -e "$STEP" > "$WORK/$name.log" 2>&1)
+run_step() { # run_step <name> [repository] — runs the step in the fixture, prints its exit code
+    local name="$1" repository="${2:-acme/some-skill}"
+    (cd "$WORK/$name" && env -u VIRTUAL_ENV GITHUB_REPOSITORY="$repository" \
+        UV_PYTHON="${UV_PYTHON:-3.13}" bash -e "$STEP" > "$WORK/$name.log" 2>&1)
     echo $?
 }
 
@@ -106,8 +107,14 @@ check "the files after it are still checked" 2 "$(grep -c '^vendored ' "$WORK/re
 fixture own
 stub "$WORK/own/$VALIDATOR" own
 checkpoints "$WORK/own/skills/a/checkpoints.yaml" "grep -q x README.md"
-check "a repository with its own validator passes" 0 "$(run_step own)"
+check "automated-assessment-skill passes with its own copy" 0 "$(run_step own lufox-digital/automated-assessment-skill)"
 check "its own copy is used" 1 "$(grep -c '^own ' "$WORK/own.log")"
+
+fixture planted
+mkdir -p "$(dirname "$WORK/planted/$VALIDATOR")"
+echo "exit 0" > "$WORK/planted/$VALIDATOR"
+checkpoints "$WORK/planted/skills/a/checkpoints.yaml" "REFUSED"
+check "a file of the same name elsewhere does not replace the validator" 1 "$(run_step planted)"
 
 if [[ $fail -eq 0 ]]; then
     echo "validate-checkpoints-step: OK"
