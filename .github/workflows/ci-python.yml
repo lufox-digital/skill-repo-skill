@@ -134,9 +134,9 @@ jobs:
             "Python $want"|"Python $want".*) ;;
             *) echo "::error::bandit venv is not on $BANDIT_PYTHON -- the scan would parse with a different ast than the matrix tests"; exit 1 ;;
           esac
-          # Hash-locked tool env: requirements compiled with
-          # `uv pip compile --universal --generate-hashes --python-version 3.12`;
-          # the floor matters: compiled on a newer interpreter, uv drops
+          # Hash-locked tool env: requirements compiled with the command in
+          # the header of bandit.txt. Its --python-version=3.12 is the floor,
+          # and that matters: compiled on a newer interpreter, uv drops
           # deps whose marker excludes it (typing_extensions is required
           # by cyclonedx-python-lib only below 3.13) and the install then
           # fails here, not at compile time. --require-hashes
