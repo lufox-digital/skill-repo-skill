@@ -56,6 +56,16 @@ jobs:
           sparse-checkout: skills/skill-repo/scripts/
           sparse-checkout-cone-mode: false
 
+      - name: Checkout checkpoint validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lufox-digital/automated-assessment-skill
+          ref: main
+          path: .skill-repo-tools/automated-assessment
+          persist-credentials: false
+          sparse-checkout: skills/automated-assessment/scripts/
+          sparse-checkout-cone-mode: false
+
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -378,6 +388,14 @@ jobs:
           l = len(data.get("llm_reviews", []) or [])
           print(f"Valid: {m} mechanical + {l} LLM review checkpoints")
           PYEOF
+          # The assessment runner refuses a command outside its allowlist, and
+          # such a checkpoint never runs. This validator applies the same rule.
+          # Only automated-assessment-skill is checked with its own copy: elsewhere
+          # a pull request could add a file of this name and replace the check.
+          VALIDATOR=skills/automated-assessment/scripts/validate-checkpoints.sh
+          [[ "$GITHUB_REPOSITORY" == "lufox-digital/automated-assessment-skill" ]] \
+            || VALIDATOR=".skill-repo-tools/automated-assessment/$VALIDATOR"
+          bash "$VALIDATOR" "$f" || FAILED=1
           done <<< "$CHECKPOINT_FILES"
           if [[ $FAILED -eq 1 ]]; then
             echo "::error::Checkpoint validation failed"
