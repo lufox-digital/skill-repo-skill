@@ -187,6 +187,23 @@ completed. (2026-11-12: data-tools-skill v1.9.10's run sat queued for 12
 minutes, the sweep halted on "no verified Release", and the run then
 succeeded.)
 
+**`finish` stops when an open PR takes back what the release ships.** Before the
+merge and again before the tag it reads the open PRs against the default
+branch. A PR that deletes a file the release ships new or changed, or whose
+title starts with "revert" and touches such a file, fails the repo with
+`an open PR/MR takes back what this release ships`. A hit before the
+merge also disarms the auto-merge that `bump` armed. Ask the PR's author. If the
+PR is closed unmerged, run `finish` again. If it merges, survey the repo again in
+a fresh `--workdir`: the old one still names the older bump commit, and `finish`
+fails there with `has already deleted what this release ships`. Before that
+`finish`, correct the version's changelog section if it announces the removed
+file. To release
+anyway, run `finish` with `FR_ACCEPT_OPEN_REMOVALS="<repo>"`. PRs by bots, release PRs
+and deleted changelog fragments do not count. A driver without the callback
+`host_open_prs` skips the check. (2026-12-24: netresearch-jira 3.5.0 shipped a
+new script 27 minutes after a colleague had opened the merge request that
+removed it, and 4.0.0 had to follow the same day.)
+
 **A batch that waits on a prerequisite PR runs in its own `--workdir`.** The
 lock is per workdir and covers every phase, and a `finish` run holds it until
 each of its merge gates closes — up to `FR_MERGE_TIMEOUT` per repo. Repos held

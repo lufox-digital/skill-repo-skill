@@ -329,6 +329,37 @@ host_find_release_pr() { # REPO BRANCH -> "<number> <url> <state> <author>"
               | "\(.number) \(.url) \(.state | ascii_downcase) \(.author.login)"'
 }
 
+host_disarm_automerge() { # REPO NUMBER
+    if gh pr merge --disable-auto "$2" --repo "$FR_ORG/$1" > /dev/null 2>&1; then
+        echo "auto-merge of #$2 disarmed"
+    else
+        echo "auto-merge of #$2 not disarmed (none armed, already merged, or the call failed): check the PR"
+    fi
+}
+
+host_open_prs() { # REPO DEFAULT -> JSON array, see fleet-release-common.sh. Bot
+    # PRs are left out: a dependency bump takes nothing back, and each PR
+    # costs one more read.
+    local r="$1" def="$2" list rows out='[]' row files
+    list=$(gh_json --paginate --slurp "repos/$FR_ORG/$r/pulls?state=open&base=$def&per_page=100") || return 1
+    rows=$(jq -c '(add // [])[]
+        | select(.user.type != "Bot")
+        | select((.head.ref | startswith("release/")) or (.title | test("^chore(\\(release\\)|: release)")) | not)
+        | {number, url: .html_url, title, author: .user.login}' <<< "$list") || return 1
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        # Through stdin, not as an argument: the answer carries the patches.
+        files=$(gh_json --paginate --slurp \
+            "repos/$FR_ORG/$r/pulls/$(jq -r '.number' <<< "$row")/files?per_page=100") || return 1
+        row=$(jq -c --argjson row "$row" '(add // []) as $f
+            | $row + {removed: [$f[] | select(.status == "removed") | .filename],
+                      changed: [$f[] | .filename]}' <<< "$files") || return 1
+        out+=$'\n'"$row"
+    done <<< "$rows"
+    # The first line is the empty array, every other line one PR.
+    jq -sc '.[0] + .[1:]' <<< "$out"
+}
+
 host_arm_automerge() { # REPO NUMBER
     if gh pr merge --auto --merge "$2" --repo "$FR_ORG/$1" 2>&1; then
         echo "auto-merge armed"
