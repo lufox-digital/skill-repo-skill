@@ -521,6 +521,135 @@ am_out=$( (trap - EXIT; FR_AUTO_MERGE='' fr_bump "$WORK/no-such-plan.jsonl") 2>&
 check "FR_AUTO_MERGE empty: bump stops before any work" "1 yes" \
     "$am_rc $(grep -qF 'FR_AUTO_MERGE must be 0 or 1' <<< "$am_out" && echo yes || echo no)"
 
+# --- an open PR that takes back what the release ships -----------------------
+# 2026-12-24: the PR that removed a new script was open for 27 minutes when the
+# release shipped that script. The case below has the same shape.
+RM="$WORK/removals"
+mk_repo "$RM"
+echo old > "$RM/kept.sh"; echo gone > "$RM/gone.sh"
+git -C "$RM" add -A && git -C "$RM" commit -qm base && git -C "$RM" tag v1.0.0
+mkdir -p "$RM/scripts" "$RM/changelog.d"
+echo new > "$RM/scripts/tt-call.sh"; echo note > "$RM/changelog.d/x.added.md"
+git -C "$RM" rm -q gone.sh
+git -C "$RM" add -A && git -C "$RM" commit -qm feat
+git -C "$RM" remote add origin "$RM"
+git -C "$RM" update-ref refs/remotes/origin/main HEAD
+removals() { # PRS-JSON|unreadable|none [ACCEPT] [LAST_TAG] — "<rc> <output>"
+    # shellcheck disable=SC2030,SC2031,SC2034,SC2329  # subshell on purpose; the engine reads both
+    (
+        FR_ACCEPT_OPEN_REMOVALS="${2:-}"
+        case "$1" in
+            none) ;;
+            unreadable) host_open_prs() { return 1; } ;;
+            *) RM_PRS="$1"; host_open_prs() { printf '%s\n' "$RM_PRS"; } ;;
+        esac
+        rc=0
+        out=$(fr_open_removals_ok demo "$RM" "${3-v1.0.0}" HEAD main) || rc=$?
+        echo "$rc $out"
+    )
+}
+rm_pr() { # TITLE REMOVED-JSON CHANGED-JSON
+    jq -nc --arg t "$1" --argjson r "$2" --argjson c "$3" \
+        '[{url: "https://example.invalid/237", title: $t, author: "colleague", removed: $r, changed: $c}]'
+}
+out=$(removals "$(rm_pr "chore: drop the helper" '["scripts/tt-call.sh"]' '["scripts/tt-call.sh"]')")
+check "open removals: a PR deleting a new file stops finish and is named" yes \
+    "$(grep -q '^1 FAIL demo: .*example.invalid/237 by @colleague: scripts/tt-call.sh' <<< "$out" && echo yes || echo "$out")"
+check "open removals: a revert touching a new file stops finish" 1 \
+    "$(removals "$(rm_pr "Revert \"feat\"" '[]' '["scripts/tt-call.sh"]')" | cut -c1)"
+check "open removals: a normal change to a new file passes" "0 " \
+    "$(removals "$(rm_pr "fix: harden it" '[]' '["scripts/tt-call.sh"]')")"
+check "open removals: deleting a file the release does not touch passes" "0 " \
+    "$(removals "$(rm_pr "chore: drop kept.sh" '["kept.sh"]' '["kept.sh"]')")"
+check "open removals: a file already deleted in the release passes" "0 " \
+    "$(removals "$(rm_pr "chore: drop gone.sh" '["gone.sh"]' '["gone.sh"]')")"
+check "open removals: a deleted changelog fragment passes" "0 " \
+    "$(removals "$(rm_pr "docs: fold it" '["changelog.d/x.added.md"]' '["changelog.d/x.added.md"]')")"
+check "open removals: no open PR passes" "0 " "$(removals '[]')"
+check "open removals: an unreadable list stops finish" 1 "$(removals unreadable | cut -c1)"
+check "open removals: an unknown last tag stops finish" 1 "$(removals '[]' "" v0.0.9 | cut -c1)"
+check "open removals: a missing last tag stops finish when the repo has tags" 1 "$(removals '[]' "" "" | cut -c1)"
+git -C "$RM" tag -d v1.0.0 > /dev/null
+check "open removals: a first release has nothing to compare" "0 " "$(removals unreadable "" "")"
+git -C "$RM" tag v1.0.0 HEAD~1
+git -C "$RM" remote set-url origin "$WORK/nowhere"
+check "open removals: unreadable remote tags stop finish" 1 "$(removals '[]' "" "" | cut -c1)"
+git -C "$RM" remote set-url origin "$RM"
+# The PR merged after the bump commit: a re-run would still tag the bump.
+gone_tree=$(GIT_INDEX_FILE="$WORK/rm-index" bash -c 'git -C "$1" read-tree HEAD && git -C "$1" rm -q --cached scripts/tt-call.sh kept.sh && git -C "$1" write-tree' _ "$RM")
+git -C "$RM" update-ref refs/remotes/origin/main "$(git -C "$RM" commit-tree -p HEAD -m gone "$gone_tree")"
+check "open removals: a shipped file already deleted on main stops finish" yes \
+    "$(out=$(removals '[]'); grep -q '^1 FAIL demo: main has already deleted what this release ships — scripts/tt-call.sh\. ' <<< "$out" && echo yes || echo "$out")"
+moved_tree=$(GIT_INDEX_FILE="$WORK/rm-index2" bash -c 'git -C "$1" read-tree HEAD && git -C "$1" update-index --add --cacheinfo "100644,$(git -C "$1" rev-parse HEAD:scripts/tt-call.sh),scripts/renamed.sh" --force-remove scripts/tt-call.sh && git -C "$1" write-tree' _ "$RM")
+git -C "$RM" update-ref refs/remotes/origin/main "$(git -C "$RM" commit-tree -p HEAD -m moved "$moved_tree")"
+check "open removals: a shipped file renamed on main passes" "0 " "$(removals '[]')"
+git -C "$RM" update-ref refs/remotes/origin/main HEAD
+check "open removals: a driver without the callback skips the check" "0 " "$(removals none)"
+check "open removals: FR_ACCEPT_OPEN_REMOVALS releases the named repo" 0 \
+    "$(removals "$(rm_pr x '["scripts/tt-call.sh"]' '[]')" "other demo" | cut -c1)"
+check "open removals: FR_ACCEPT_OPEN_REMOVALS does not match part of a name" 1 \
+    "$(removals "$(rm_pr x '["scripts/tt-call.sh"]' '[]')" "demo-skill" | cut -c1)"
+
+# finish_one calls the check before the merge gate and before the tag.
+finish_calls() { # FAIL-ON-CALL — the calls until finish_one returned
+    # shellcheck disable=SC2030,SC2031,SC2329  # subshell on purpose; stubs are called by fr_finish_one
+    (
+        n=0
+        fr_resolve_gitdir() { echo "$RM"; }; fr_check_origin() { :; }
+        fr_remote_tag_commit() { :; }; fr_opened_lookup() { echo 7; }
+        fr_fetch_branches() { :; }; fr_parity_from_ref() { :; }
+        fr_release_verified() { :; }; fr_cleanup_release_branch() { :; }
+        host_merge_commit() { git -C "$RM" rev-parse HEAD; }
+        host_display() { echo "test/$1"; }; host_origin_suffix() { :; }
+        host_merge_gate() { echo call:gate; }
+        host_disarm_automerge() { echo call:disarm; }
+        fr_tag_on_tip() { echo call:tag; }
+        # A file counts the calls: the first one runs in a subshell.
+        fr_open_removals_ok() {
+            echo x >> "$RM_CALLS"; n=$(wc -l < "$RM_CALLS")
+            echo "call:check" >&2
+            [[ "$n" -ne "$FAIL_ON" ]] || { echo "FAIL demo: reason $n"; return 1; }
+        }
+        FAIL_ON="$1" RM_CALLS="$WORK/rm-calls"; : > "$RM_CALLS"
+        git -C "$RM" update-ref refs/remotes/origin/main HEAD
+        fr_finish_one '{"repo":"demo","version":"1.1.0","last_tag":"v1.0.0","classification":"BUMP"}'
+    ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: \(reason .\)$/\1/p' | paste -sd ' ' -
+}
+check "finish: checks open removals before the merge and before the tag" \
+    "check gate check tag" "$(finish_calls 0)"
+check "finish: a hit before the merge leaves the bump PR unmerged and disarmed, reason last" "check disarm reason 1" "$(finish_calls 1)"
+check "finish: a hit after the merge pushes no tag" "check gate check reason 2" "$(finish_calls 2)"
+
+if command -v gh > /dev/null 2>&1; then
+    OP_BIN="$WORK/op-bin"; mkdir -p "$OP_BIN"
+    cat > "$OP_BIN/gh" << 'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in repos/*) path="$a" ;; esac; done
+case "$path" in
+    repos/*/pulls\?*)
+        [ "${OP_FAIL:-}" != shape ] || { echo '[[{"number":1}]]'; exit 0; }
+        echo '[[
+        {"number":1,"html_url":"u1","title":"revert: x","user":{"login":"col","type":"User"},"head":{"ref":"revert/x"}},
+        {"number":2,"html_url":"u2","title":"chore(deps): y","user":{"login":"renovate[bot]","type":"Bot"},"head":{"ref":"renovate/y"}},
+        {"number":3,"html_url":"u3","title":"chore(release): v2","user":{"login":"col","type":"User"},"head":{"ref":"release/v2"}}],
+        [{"number":4,"html_url":"u4","title":"feat: z","user":{"login":"col","type":"User"},"head":{"ref":"feat/z"}}]]' ;;
+    repos/*/pulls/1/files*) echo '[[{"filename":"a","status":"removed"}],[{"filename":"b","status":"modified"}]]' ;;
+    repos/*/pulls/4/files*)
+        [ "${OP_FAIL:-}" != files ] || { echo '{"message":"Server Error","status":"502"}'; exit 1; }
+        echo '[[]]' ;;
+    *) echo "stub gh: unexpected $*" >&2; exit 2 ;;
+esac
+STUB
+    chmod +x "$OP_BIN/gh"
+    open_prs() { PATH="$OP_BIN:$PATH" bash -c 'source "$1" && host_open_prs demo main' _ "$SCRIPTS/fleet-release-github.sh" 2> /dev/null; }
+    check "github driver: open PRs of all pages, without bot and release PRs" \
+        'u1:a:a,b u4::' "$(open_prs | jq -r 'map("\(.url):\(.removed | join(",")):\(.changed | join(","))") | join(" ")')"
+    check "github driver: one unreadable file list fails the read" 1 \
+        "$(OP_FAIL=files open_prs > /dev/null; echo $?)"
+    check "github driver: a list of unknown shape fails the read, it is not empty" 1 \
+        "$(OP_FAIL=shape open_prs > /dev/null; echo $?)"
+fi
+
 # --- opened.jsonl: the author-gate record ------------------------------------
 fr_record_opened repo-x 42 https://example.invalid/pr/42 release/v1.0.0
 check "opened.jsonl lookup finds the sweep's own PR" 42 "$(fr_opened_lookup repo-x)"

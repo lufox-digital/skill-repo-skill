@@ -42,6 +42,13 @@
 #                                  into FR_RELEASE_PENDING for the FAIL line).
 #                                  A driver that only returns 0/1 still works;
 #                                  its 1 reads as "missing", as before.
+#   host_disarm_automerge REPO ID  optional: take back what host_arm_automerge
+#                                  armed; never fails the repo
+#   host_open_prs REPO DEFAULT     optional: print the open PRs/MRs against DEFAULT
+#                                  that are no release PRs, as one JSON array of
+#                                  {url,title,author,removed:[path],changed:[path]};
+#                                  non-zero when a read failed. Without it,
+#                                  finish skips fr_open_removals_ok.
 #   host_origin_suffix REPO        expected origin URL suffix, e.g. 'org/repo'
 #   host_display REPO              display identity, e.g. 'netresearch/repo'
 #
@@ -94,6 +101,9 @@ FR_RELEASE_TIMEOUT="${FR_RELEASE_TIMEOUT:-600}"
 # sat queued 12m17s (job created 19:41:48Z, started 19:54:05Z) behind a
 # runner backlog, past the 600 s deadline; 40 minutes is three such waits.
 FR_RELEASE_QUEUE_TIMEOUT="${FR_RELEASE_QUEUE_TIMEOUT:-2400}"
+# Space-separated repos that finish may release although an open PR/MR takes
+# back something the release ships (fr_open_removals_ok).
+FR_ACCEPT_OPEN_REMOVALS="${FR_ACCEPT_OPEN_REMOVALS:-}"
 FR_RELEASE_PENDING=""                     # set by host_release_verify on rc 5
 FR_SELF_LOGIN="${FR_SELF_LOGIN:-}"        # resolved by the driver (gh/glab)
 FR_BRANCH_PREFIX="release/v"              # owned by github-release-skill
@@ -1205,6 +1215,58 @@ fr_bump() { # PLAN
 # ---------------------------------------------------------------------------
 # Finish phase
 # ---------------------------------------------------------------------------
+fr_open_removals_ok() { # REPO GITDIR LAST_TAG REF DEFAULT — 1 with a FAIL line when an
+    # open PR/MR deletes a file that LAST_TAG..REF ships new or changed, or is
+    # titled "revert" and touches one. A published release is hard to take
+    # back, so somebody decides first. Reads the host at call time: the survey
+    # is minutes to hours old by the time finish runs.
+    # A file that DEFAULT has deleted since REF counts too: the PR/MR merged in
+    # the meantime, and a re-run of finish still tags the older bump commit.
+    local repo="$1" gitdir="$2" base="$3" ref="$4" default="$5" delta gone prs hits tags
+    declare -F host_open_prs > /dev/null || return 0
+    if [[ " $FR_ACCEPT_OPEN_REMOVALS " == *" $repo "* ]]; then
+        echo "open removals accepted for $repo (FR_ACCEPT_OPEN_REMOVALS)"
+        return 0
+    fi
+    if [[ -z "$base" ]]; then
+        # Without any tag this is a first release, with nothing to compare.
+        # With one, the survey could not read the tags.
+        tags=$(git -C "$gitdir" ls-remote --tags origin 2> /dev/null) \
+            || { echo "FAIL $repo: cannot read remote tags to check open PRs/MRs"; return 1; }
+        [[ -n "$tags" ]] || return 0
+        echo "FAIL $repo: the plan row has no last_tag, but the repo has tags — re-run survey"
+        return 1
+    fi
+    git -C "$gitdir" rev-parse -q --verify "refs/tags/$base" > /dev/null \
+        || git -C "$gitdir" fetch origin "refs/tags/$base:refs/tags/$base" > /dev/null 2>&1 || true
+    delta=$(git -C "$gitdir" -c core.quotePath=false diff --no-renames --diff-filter=d --name-only \
+        "refs/tags/$base" "$ref" -- . ':(exclude)changelog.d' 2> /dev/null) \
+        || { echo "FAIL $repo: cannot compare $base with $ref to check open PRs/MRs"; return 1; }
+    gone=$(git -C "$gitdir" -c core.quotePath=false diff --find-renames --diff-filter=D --name-only \
+        "$ref" "origin/$default" 2> /dev/null) \
+        || { echo "FAIL $repo: cannot compare $ref with origin/$default"; return 1; }
+    gone=$(grep -Fx -f <(printf '%s\n' "$delta") <<< "$gone" | grep -v '^$' | paste -sd ' ' -) || true
+    if [[ -n "$gone" ]]; then
+        echo "FAIL $repo: $default has already deleted what this release ships — $gone. Survey again in a fresh --workdir, or list the repo in FR_ACCEPT_OPEN_REMOVALS"
+        return 1
+    fi
+    prs=$(host_open_prs "$repo" "$default" < /dev/null) \
+        || { echo "FAIL $repo: cannot read the open PRs/MRs — re-run finish"; return 1; }
+    hits=$(jq -r --rawfile delta <(printf '%s' "$delta") '
+        ($delta | split("\n") | map(select(. != ""))) as $d
+        | def shipped: map(select(. as $f | $d | index($f)));
+          .[]
+        | ((.removed | shipped) + (if (.title | test("^revert\\b"; "i")) then (.changed | shipped) else [] end)
+           | unique) as $hit
+        | select($hit | length > 0)
+        | "\(.url) by @\(.author): \($hit[:3] | join(", "))"
+          + (if ($hit | length) > 3 then ", … (\($hit | length) files)" else "" end)' <<< "$prs") \
+        || { echo "FAIL $repo: cannot evaluate the open PRs/MRs"; return 1; }
+    [[ -n "$hits" ]] || return 0
+    echo "FAIL $repo: an open PR/MR takes back what this release ships — $(paste -sd ';' - <<< "$hits"). Settle it first, or list the repo in FR_ACCEPT_OPEN_REMOVALS"
+    return 1
+}
+
 fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
     # 2 post-tag failure (systemic: the release machinery itself broke — the
     # loop HALTS, because "halt all further releases if this one fails" is a
@@ -1276,8 +1338,21 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
             esac
         fi
     fi
-    local target i
+    local target i last_tag
+    last_tag=$(jq -r '.last_tag // ""' <<< "$row")
     if [[ -n "$prid" ]]; then
+        # Before the merge, so that the bump stays off the default branch, and
+        # again before the tag, because the merge gate can wait for long.
+        fr_fetch_branches "$gitdir" > /dev/null || true
+        local held hold_rc=0
+        held=$(fr_open_removals_ok "$repo" "$gitdir" "$last_tag" "origin/$default" "$default") || hold_rc=1
+        if [[ "$hold_rc" -ne 0 ]] && declare -F host_disarm_automerge > /dev/null; then
+            # bump may have armed auto-merge, which would merge it anyway
+            host_disarm_automerge "$repo" "$prid" < /dev/null
+        fi
+        # The reason comes last: the summary prints the last line of the log.
+        [[ -z "$held" ]] || echo "$held"
+        [[ "$hold_rc" -eq 0 ]] || return 1
         host_merge_gate "$repo" "$prid" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
         echo "merged."
         # Tag the MERGE COMMIT, not whatever the tip is by now: between merge
@@ -1331,6 +1406,7 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
         || { echo "FAIL $repo: version parity at $target"; return 1; }
     echo "parity OK ($version at $target)"
 
+    fr_open_removals_ok "$repo" "$gitdir" "$last_tag" "$target" "$default" || return 1
     fr_tag_on_tip "$gitdir" "$tag" "$target" || { echo "FAIL $repo: tag"; return 1; }
 
     # Past this point a failure means the tag is on the remote but the release
