@@ -18,9 +18,10 @@
 - A Renovate regex manager fails silently in both directions
 - A SAST job's interpreter bounds what it scans, and says nothing
 - A new script is committed `100755`, not just `chmod +x` locally
+- `grep -q` behind a pipe reports a match as a failure under `pipefail`
 
 Process learnings from cross-session retrospectives (§§1–10 from 2026-06-27,
-§§11–13 from 2026-09-17). Companion to
+§§11–13 from 2026-09-17, § 14 from 2026-12-27). Companion to
 [`skill-quality.md`](skill-quality.md) (SKILL.md sizing) and the
 [`validation-checklist.md`](validation-checklist.md) (pre-completion checks).
 Each item is a habit that prevents a costly redo, not a structural rule.
@@ -436,3 +437,27 @@ a maintainer's PR and once on a contributor's, both on freshly added test
 scripts. Drop the shebang instead where the file is genuinely only imported — a
 module is not a script, and making it executable settles the mismatch from the
 wrong side.
+
+## 14. `grep -q` behind a pipe reports a match as a failure under `pipefail`
+
+`grep -q` ends at the first match. The command before it then writes into a
+closed pipe and fails, usually with status 141, and `pipefail` makes that the
+status of the whole pipe. The match is there, and the test says it is not. It depends on
+the size of the text and on timing, so a short fixture passes:
+
+```bash
+set -o pipefail
+seq 100000 | grep -q '^1$'      # 141, although the line exists
+grep -q '^1$' < <(seq 100000)   # 0
+```
+
+ShellCheck 0.12 reports the pipe as SC2337 in a script that sets `pipefail`. Choose the replacement by the source
+of the text:
+
+- **The text is in a variable:** `grep -q PATTERN <<< "$text"`. A here-string
+  always ends with a line break, so an empty variable is one empty line.
+  `grep -qv x <<< ""` matches, where a pipe from `printf '%s'` does not.
+- **The text comes from a command, or the case above matters:**
+  `grep -q PATTERN < <(command)`. The status of `command` is lost: when it
+  fails before it prints a match, the result looks like "no match". Where that
+  matters, run the command first and test its status.
