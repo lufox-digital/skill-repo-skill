@@ -116,7 +116,7 @@ echo "CC" >"$REPO/LICENSE-CC-BY-SA-4.0"
 # refuse to build archives that drop it. Copied before the
 # first run, so it holds no dist/ of its own.
 BROKEN="$WORK/broken"
-cp -r "$REPO" "$BROKEN"
+cp -R "$REPO" "$BROKEN"
 mkdir -p "$BROKEN/skills/demo-two/config"
 echo "key: value" >"$BROKEN/skills/demo-two/config/settings.yaml"
 cat >"$BROKEN/skills/demo-two/SKILL.md" <<'MD'
@@ -173,7 +173,7 @@ check() {
 		wanted="$expected/SKILL.md"
 	fi
 	for want in $wanted; do
-		if printf '%s\n' "$entries" | grep -qx "$want"; then
+		if grep -qx "$want" < <(printf '%s\n' "$entries"); then
 			pass "$label: carries $want"
 		else
 			fail "$label: no $want"

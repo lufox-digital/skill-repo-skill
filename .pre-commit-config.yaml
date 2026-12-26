@@ -13,10 +13,9 @@
 # flags AND same version. shellcheck is the one that drifted on all three —
 # the hook ran at its default severity without `-x` while CI passed
 # `-S error -x`, and CI's binary came from apt (Ubuntu 24.04 ships 0.9.0)
-# while the hook pins 0.11.0.x. A file CI accepted could therefore be
-# uncommittable, and 0.9.0 reports findings 0.11 does not. Both sides now run
-# 0.11.0 with `-x` at `style` (see the shellcheck block below and
-# validate.yml's pinned download plus its `shellcheck-severity` input).
+# while the hook pinned a newer one. A file CI accepted could therefore be
+# uncommittable. Both sides now run `-x` at `style`: validate.yml downloads the
+# newest release, and Renovate raises the `rev:` of the hook below to it.
 #
 # This repo dogfoods its own hooks (validate-skill, check-version-parity from
 # skill-repo-skill itself).
@@ -100,7 +99,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       # `-x` mirrors CI, which passes it: without it a `source`d file is not
       # followed, so the two gates would analyse the same script differently
