@@ -1697,8 +1697,16 @@ expect_claude "a refusal without an error" ERROR 'failed without naming an error
 expect_claude "an accepted plugin" OK 'accepts the plugin' "$(claude_run '{"success": true, "manifest": {"errors": [], "warnings": []}, "contents": []}')"
 expect_claude "a release without --json" WARNING 'gave no report' "$(claude_run "error: unknown option '--json'" 1)"
 expect_claude "a report of another shape" WARNING 'gave no report' "$(claude_run '{"result": []}')"
-NO_CLAUDE=""
-while IFS= read -r -d : p; do [[ -x "$p/claude" ]] || NO_CLAUDE+="${NO_CLAUDE:+:}$p"; done <<<"$PATH:"
+# A PATH without claude keeps every other tool: a directory that holds claude is
+# replaced by links to the rest of it, because that can be /usr/bin.
+NO_CLAUDE=""; n=0
+while IFS= read -r -d : p; do
+    if [[ -x "$p/claude" ]]; then
+        n=$((n + 1)); mkdir "$c_dir/_rest$n"
+        ln -s "$p"/* "$c_dir/_rest$n/"; rm "$c_dir/_rest$n/claude"; p="$c_dir/_rest$n"
+    fi
+    NO_CLAUDE+="${NO_CLAUDE:+:}$p"
+done <<<"$PATH:"
 expect_claude "claude is not installed" SKIPPED 'is not installed' \
     "$(cd "$c_dir" && PATH="$SHIM:$NO_CLAUDE" bash "$VALIDATOR" . 2>&1 | grep -F 'claude plugin validate')"
 rm -rf "$c_dir"
