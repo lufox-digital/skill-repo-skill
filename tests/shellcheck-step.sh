@@ -13,7 +13,9 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="${WORKFLOW:-$ROOT/.github/workflows/validate.yml}"
-WORK="$(mktemp -d)"
+# In /tmp, whatever TMPDIR says: the path goes into shell code below, and a
+# space in it would split the arguments there.
+WORK="$(mktemp -d /tmp/shellcheck-step.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
 fail=0

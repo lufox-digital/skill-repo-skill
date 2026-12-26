@@ -173,7 +173,7 @@ check() {
 		wanted="$expected/SKILL.md"
 	fi
 	for want in $wanted; do
-		if grep -qx "$want" < <(printf '%s\n' "$entries"); then
+		if grep -Fqx "$want" < <(printf '%s\n' "$entries"); then
 			pass "$label: carries $want"
 		else
 			fail "$label: no $want"

@@ -15,7 +15,8 @@
 # `-S error -x`, and CI's binary came from apt (Ubuntu 24.04 ships 0.9.0)
 # while the hook pinned a newer one. A file CI accepted could therefore be
 # uncommittable. Both sides now run `-x` at `style`: validate.yml downloads the
-# newest release, and Renovate raises the `rev:` of the hook below to it.
+# newest release, and Renovate raises the `rev:` of the hook below to it. In the
+# days between, CI can report a finding that the hook does not know yet.
 #
 # This repo dogfoods its own hooks (validate-skill, check-version-parity from
 # skill-repo-skill itself).
