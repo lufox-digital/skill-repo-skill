@@ -860,6 +860,35 @@ fr_opened_lookup() { # REPO — id of the PR/MR this sweep opened, or empty.
 # ---------------------------------------------------------------------------
 # Bump phase
 # ---------------------------------------------------------------------------
+fr_before_bump() { # GITDIR COMMIT VERSION — the default branch before the bump:
+    # the first ancestor of COMMIT, along the first parents, with another version.
+    # For a merge commit or a squash that is COMMIT^1; a rebased PR can hold more
+    # commits than the bump.
+    local gitdir="$1" c="$2" version="$3"
+    while c=$(git -C "$gitdir" rev-parse -q --verify "$c^1") \
+        && [[ "$(fr_show_version "$gitdir" "$c" ".claude-plugin/plugin.json" 2> /dev/null)" == "$version" ]]; do :; done
+    echo "${c:-$2^1}"
+}
+
+fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
+    # without the bump, still ship what the survey saw? The plan's version and
+    # release text describe the surveyed commit, and a shipped file that changed
+    # since then would go out unannounced. Files that ship nothing do not count.
+    local repo="$1" gitdir="$2" head="$3" ref="$4" drift
+    if [[ -z "$head" ]]; then
+        echo "WARN: plan row carries no surveyed head — releasing the current state unverified against the survey"
+        return 0
+    fi
+    if ! drift=$(git -C "$gitdir" -c core.quotePath=false diff --no-renames --name-only "$head" "$ref" 2> /dev/null); then
+        echo "FAIL $repo: surveyed head $head is unknown here (force-push?) — re-run survey"
+        return 1
+    fi
+    drift=$(grep -vE "$FR_CI_ONLY_RE" <<< "$drift" | grep -vE "$FR_NOT_SHIPPED_RE" | grep . || true)
+    [[ -n "$drift" ]] || return 0
+    echo "FAIL $repo: the default branch has changes that the survey did not see ($(paste -sd ' ' - <<< "$drift")) — re-run survey, read them, and re-plan this repo"
+    return 1
+}
+
 fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
     local row="$1"
     local repo version body default last cls
@@ -943,6 +972,7 @@ fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
                 echo "FAIL $repo: remote branch $branch changes more than the version surfaces ($(tr '\n' ' ' <<< "$extra")) — not adopting it for auto-merge; inspect it"
                 return 1
             fi
+            fr_surveyed_head_ok "$repo" "$gitdir" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" || return 1
             echo "branch $branch already pushed at $version (crashed before PR create) — creating the PR"
             fr_create_and_record "$repo" "$branch" "$version" "$body" "$default" || return 1
             echo "OK $repo v$version PR created from existing branch"
@@ -952,6 +982,7 @@ fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
         return 1
     fi
 
+    fr_surveyed_head_ok "$repo" "$gitdir" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" || return 1
     local wt
     wt=$(fr_worktree_path "$dir" "$version")
     if [[ -e "$wt" ]]; then
@@ -1353,12 +1384,26 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
         # The reason comes last: the summary prints the last line of the log.
         [[ -z "$held" ]] || echo "$held"
         [[ "$hold_rc" -eq 0 ]] || return 1
+        # The same for a change that landed after the bump. Once the PR is merged,
+        # the default branch holds the bump, and only the check after the merge fits.
+        local prstate
+        prstate=$(host_find_release_pr "$repo" "${FR_BRANCH_PREFIX}${version}" < /dev/null | awk '{print tolower($3)}' || true)
+        # The version answers too, for a merged PR whose state cannot be read.
+        if [[ "$prstate" != "merged" ]] \
+            && [[ "$(fr_show_version "$gitdir" "origin/$default" ".claude-plugin/plugin.json" 2> /dev/null)" != "$version" ]] \
+            && ! held=$(fr_surveyed_head_ok "$repo" "$gitdir" "$head" "origin/$default"); then
+            if declare -F host_disarm_automerge > /dev/null; then
+                host_disarm_automerge "$repo" "$prid" < /dev/null
+            fi
+            echo "$held"
+            return 1
+        fi
         host_merge_gate "$repo" "$prid" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
         echo "merged."
         # Tag the MERGE COMMIT, not whatever the tip is by now: between merge
         # and tag a colleague's push can land, and tagging the live tip would
-        # release unsurveyed commits. The merge commit is exactly what the
-        # sweep's approval covered.
+        # release unsurveyed commits. What landed before the merge is compared
+        # with the surveyed head below.
         target=$(host_merge_commit "$repo" "$prid" < /dev/null || true)
         [[ -n "$target" ]] || { echo "FAIL $repo: cannot resolve the merge commit of the bump PR"; return 1; }
         for i in 1 2 3 4 5; do
@@ -1370,6 +1415,10 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
             || { echo "FAIL $repo: merge commit $target never became fetchable"; return 1; }
         git -C "$gitdir" merge-base --is-ancestor "$target" "origin/$default" \
             || { echo "FAIL $repo: merge commit $target is not on origin/$default"; return 1; }
+        # A survey made after the merge has seen what was merged.
+        if [[ -z "$head" ]] || ! git -C "$gitdir" merge-base --is-ancestor "$target" "$head" 2> /dev/null; then
+            fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$(fr_before_bump "$gitdir" "$target" "$version")" || return 1
+        fi
     else
         echo "no bump PR for this repo (${cls}) — tagging the committed version directly"
         target=$(host_remote_tip "$repo" "$default" < /dev/null) \
