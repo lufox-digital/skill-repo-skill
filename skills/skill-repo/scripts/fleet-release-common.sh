@@ -117,6 +117,9 @@ FR_COMMIT_PREFIX="chore(release): v"      # owned by github-release-skill
 # is deliberate.
 # shellcheck disable=SC2034  # consumed by the host drivers' survey callbacks
 FR_CI_ONLY_RE='^\.github/|^\.gitlab-ci\.yml$|^renovate\.json$|^\.pre-commit-config\.yaml$|^\.markdownlint(-cli2)?\.jsonc$|^\.yamllint\.yml$|^\.editorconfig$'
+# The part of FR_CI_ONLY_RE that decides how a release is built. A change there
+# after the survey is no reason for a release, but nobody has read it for this one.
+FR_CI_FILE_RE='^\.github/(workflows|actions|scripts)/|^\.gitlab-ci\.yml$'
 # Inert-path filter: files no consumer loads. A path counts as SHIPPED unless
 # it matches here, so a path nobody thought of releases (BUMP) instead of
 # skipping — an allow-list of shipped paths failed exactly that way: styles/,
@@ -876,33 +879,54 @@ fr_before_bump() { # GITDIR COMMIT VERSION — the default branch before the bum
 fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
     # without the bump, still ship what the survey saw? The plan's version and
     # release text describe the surveyed commit, and a shipped file that changed
-    # since then would go out unannounced. Files that ship nothing do not count.
+    # since then would go out unannounced. A changed CI file counts too, because
+    # it builds the release. Other files that ship nothing do not count.
     local repo="$1" gitdir="$2" head="$3" ref="$4" drift
     if [[ -z "$head" ]]; then
-        echo "WARN: plan row carries no surveyed head — releasing the current state unverified against the survey"
-        return 0
+        echo "FAIL $repo: the plan row carries no surveyed head — re-run survey and re-plan this repo"
+        return 1
     fi
     # -z: git quotes a name with a tab or a quote otherwise, and the patterns miss it.
     if ! drift=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$head" "$ref" 2> /dev/null | tr '\0' '\n'); then
         echo "FAIL $repo: surveyed head $head is unknown here (force-push?) — re-run survey"
         return 1
     fi
-    drift=$(grep -vE "$FR_CI_ONLY_RE" <<< "$drift" | grep -vE "$FR_NOT_SHIPPED_RE" | grep . || true)
+    drift=$(
+        grep -E "$FR_CI_FILE_RE" <<< "$drift" || true
+        grep -vE "$FR_CI_ONLY_RE" <<< "$drift" | grep -vE "$FR_NOT_SHIPPED_RE" | grep . || true
+    )
     [[ -n "$drift" ]] || return 0
     echo "FAIL $repo: the default branch has changes that the survey did not see ($(paste -sd ' ' - <<< "$drift")) — re-run survey, read them, and re-plan this repo"
     return 1
 }
 
-fr_open_bump_ok() { # REPO GITDIR PR-ID SURVEYED-HEAD REF — the same check for a
-    # bump PR that is open: bump may have armed its auto-merge, so a change that
-    # the survey did not see turns that off before the refusal.
-    local repo="$1" gitdir="$2" prid="$3" head="$4" ref="$5" out rc=0
-    out=$(fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$ref") || rc=1
-    if [[ "$rc" -ne 0 ]]; then
-        if declare -F host_disarm_automerge > /dev/null; then
-            host_disarm_automerge "$repo" "$prid" < /dev/null
-        fi
-        out+="; close the bump PR and delete its branch first, because its release text describes the old survey"
+fr_bump_only_ok() { # REPO GITDIR BASE BUMP — does BUMP change only what a bump may
+    # change (FR_ALLOWLIST_RE) since it left BASE? Another file was pushed to the
+    # release branch by somebody else and was never surveyed.
+    local repo="$1" gitdir="$2" base="$3" bump="$4" extra
+    if ! extra=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$base...$bump" 2> /dev/null | tr '\0' '\n'); then
+        echo "FAIL $repo: cannot compare the bump $bump with $base"
+        return 1
+    fi
+    extra=$(grep -vE "$FR_ALLOWLIST_RE" <<< "$extra" | grep . || true)
+    [[ -n "$extra" ]] || return 0
+    echo "FAIL $repo: the bump changes more than the version files ($(paste -sd ' ' - <<< "$extra")) — read it"
+    return 1
+}
+
+fr_open_bump_ok() { # REPO GITDIR PR-ID SURVEYED-HEAD REF BRANCH-REF — both checks
+    # for a bump PR that is open: bump may have armed its auto-merge, so a refusal
+    # turns that off first.
+    local repo="$1" gitdir="$2" prid="$3" head="$4" ref="$5" branch_ref="$6" out rc=0
+    if ! out=$(fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$ref"); then
+        rc=1
+        out+="; first close the bump PR and delete its branch, the local one and its worktree too, because they hold the old release text"
+    elif ! out=$(fr_bump_only_ok "$repo" "$gitdir" "$ref" "$branch_ref"); then
+        rc=1
+        out+="; take it off the release branch, or close the bump PR and plan again"
+    fi
+    if [[ "$rc" -ne 0 ]] && declare -F host_disarm_automerge > /dev/null; then
+        host_disarm_automerge "$repo" "$prid" < /dev/null
     fi
     # The reason comes last: the summary prints the last line of the log.
     [[ -z "$out" ]] || echo "$out"
@@ -975,7 +999,7 @@ fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
                         return 1
                     fi
                     [[ -n "$(fr_opened_lookup "$repo")" ]] || fr_record_opened "$repo" "$prid" "$prurl" "$branch"
-                    fr_open_bump_ok "$repo" "$gitdir" "$prid" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" || return 1
+                    fr_open_bump_ok "$repo" "$gitdir" "$prid" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" "origin/$branch" || return 1
                     echo "OK $repo v$version PR already open: $prurl"
                     return 0
                     ;;
@@ -985,12 +1009,14 @@ fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
         bv=$(fr_show_version "$gitdir" "origin/$branch" ".claude-plugin/plugin.json")
         if [[ "$bv" == "$version" ]]; then
             # Version alone does not prove the branch is a bump: an auto-merge
-            # will merge whatever else it carries unseen. Only the four version
-            # surfaces may differ from the base.
-            extra=$(git -C "$gitdir" diff --name-only "origin/$default" "origin/$branch" \
-                | grep -vE "$FR_ALLOWLIST_RE" || true)
-            if [[ -n "$extra" ]]; then
-                echo "FAIL $repo: remote branch $branch changes more than the version surfaces ($(tr '\n' ' ' <<< "$extra")) — not adopting it for auto-merge; inspect it"
+            # will merge whatever else it carries unseen.
+            if ! extra=$(fr_bump_only_ok "$repo" "$gitdir" "origin/$default" "origin/$branch"); then
+                echo "$extra; the remote branch $branch is not adopted for auto-merge"
+                return 1
+            fi
+            # The branch holds the changelog of the commit it was made from.
+            if ! fr_surveyed_head_ok "$repo" "$gitdir" "$(git -C "$gitdir" merge-base "origin/$default" "origin/$branch" 2> /dev/null)" "origin/$default" > /dev/null; then
+                echo "FAIL $repo: the remote branch $branch was made before the last change of $default — delete it, its worktree and the local branch, and run bump again"
                 return 1
             fi
             fr_surveyed_head_ok "$repo" "$gitdir" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" || return 1
@@ -1063,6 +1089,11 @@ fr_resume_worktree() { # REPO WT BRANCH VERSION DEFAULT GITDIR — reuse only wh
     fi
     cur=$(jq -r '.version // empty' "$wt/.claude-plugin/plugin.json" 2> /dev/null || echo "")
     if [[ "$cur" == "$version" ]]; then
+        # Its changelog and its plan are those of the branch it was made from.
+        if [[ "$(git -C "$gitdir" merge-base "$branch" "origin/$default" 2> /dev/null)" != "$(git -C "$gitdir" rev-parse "origin/$default")" ]]; then
+            echo "FAIL $repo: the bump in $wt was made before the last change of $default — remove it and run bump again: git -C $gitdir worktree remove $wt && git -C $gitdir branch -D $branch"
+            return 1
+        fi
         echo "reusing $wt: bump already committed"
         return 0
     fi
@@ -1422,7 +1453,7 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
                 echo "FAIL $repo: fetch before the merge — the survey check needs the current default branch"
                 return 1
             fi
-            fr_open_bump_ok "$repo" "$gitdir" "$prid" "$head" "origin/$default" || return 1
+            fr_open_bump_ok "$repo" "$gitdir" "$prid" "$head" "origin/$default" "origin/$branch" || return 1
         fi
         host_merge_gate "$repo" "$prid" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
         echo "merged."
@@ -1443,7 +1474,11 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
             || { echo "FAIL $repo: merge commit $target is not on origin/$default"; return 1; }
         # A survey made after the merge has seen what was merged.
         if [[ -z "$head" ]] || ! git -C "$gitdir" merge-base --is-ancestor "$target" "$head" 2> /dev/null; then
-            fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$(fr_before_bump "$gitdir" "$target" "$version")" || return 1
+            local before
+            before=$(fr_before_bump "$gitdir" "$target" "$version")
+            fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$before" || return 1
+            # A push to the release branch can land while the merge gate waits.
+            fr_bump_only_ok "$repo" "$gitdir" "$before" "$target" || return 1
         fi
     else
         echo "no bump PR for this repo (${cls}) — tagging the committed version directly"
@@ -1473,7 +1508,8 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
             fi
             echo "tip moved past the surveyed head by version-surface changes only — acceptable"
         elif [[ -z "$head" ]]; then
-            echo "WARN: plan row carries no surveyed head — tagging the current tip unverified against the survey"
+            echo "FAIL $repo: the plan row carries no surveyed head — re-run survey and re-plan this repo"
+            return 1
         fi
     fi
 
