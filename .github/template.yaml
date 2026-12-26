@@ -22,6 +22,6 @@ intentional-drift:
   - .github/workflows/release.yml
   # This repo is the source of the tests reusable, so it holds both the
   # reusable and a caller that pins the LOCAL copy — consumers instead pin
-  # netresearch/skill-repo-skill/.github/workflows/tests.yml@main.
+  # lufox-digital/skill-repo-skill/.github/workflows/tests.yml@main.
   - .github/workflows/tests.yml
   - .github/workflows/tests-caller.yml

@@ -53,6 +53,6 @@ Preview the roll from the repository root (Python 3.11 or later). It writes
 nothing; `99.0.0` stands for any valid version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/netresearch/skill-repo-skill/main/skills/skill-repo/scripts/roll-changelog.py \
+curl -fsSL https://raw.githubusercontent.com/lufox-digital/skill-repo-skill/main/skills/skill-repo/scripts/roll-changelog.py \
   | python3 - CHANGELOG.md 99.0.0 --dry-run
 ```
