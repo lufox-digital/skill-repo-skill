@@ -231,10 +231,12 @@ A published release does not reach the installation on your machine by itself. F
 ```bash
 claude plugin marketplace update <marketplace>
 claude plugin update <name>@<marketplace>
-claude plugin list    # confirm the new version is installed
+claude plugin list    # the new version is installed, and its status is "enabled"
 ```
 
-Until then the session runs the previous version, and a check against the released behaviour measures the old copy. Other installation methods update their own way, for example `git pull` for a skills-directory installation ([installation-methods](installation-methods.md#method-2-skills-directory-no-marketplace-claude-code-21157)). The same two commands move an installation of a relocated skill (same plugin name, new repository) to its new source ([skill-retirement](skill-retirement.md#relocation-the-skill-moves-to-another-repository)).
+Until Claude Code is restarted, the session runs the previous version, and a check against the released behaviour measures the old copy. Other installation methods update their own way, for example `git pull` for a skills-directory installation ([installation-methods](installation-methods.md#method-2-skills-directory-no-marketplace-claude-code-21157)). The same two commands move an installation of a relocated skill (same plugin name, new repository) to its new source ([skill-retirement](skill-retirement.md#relocation-the-skill-moves-to-another-repository)).
+
+Read the status in `claude plugin list` too, not only the version. A status other than `enabled` on a plugin that you did not disable is a defect; its `Error:` line gives the reason. `failed to load` means that nothing of the plugin is active; `partly loaded` means for example that its skills work and its hooks do not. `enabled` does not prove that every hook was read: when the release changed hooks, compare the hooks in `claude plugin details <name>@<marketplace>` with `hooks/hooks.json`. For a plugin that failed to load, that command answers `not found`. (Read with Claude Code 2.1.358. On 2026-12-26 the version of git-workflow-skill 1.50.1 was read back after its release, and its load error was found only later.)
 
 ## Choosing the version step
 
