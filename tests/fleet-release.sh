@@ -537,11 +537,13 @@ echo '{"name":"demo","version":"1.0.0"}' > "$SH/.claude-plugin/plugin.json"
 git -C "$SH" add -A && git -C "$SH" commit -qm "surveyed"
 SH_HEAD=$(git -C "$SH" rev-parse HEAD)
 sh_bump_commit() { # [MERGE] — a commit on HEAD that raises the version; MERGE merges it
+    # SH_FOREIGN names a file that the commit adds as well
     local merge="${1:-}" idx="$WORK/surveyed/index" blob tree c
     rm -f "$idx"
     GIT_INDEX_FILE="$idx" command git -C "$SH" read-tree HEAD
     blob=$(echo '{"name":"demo","version":"1.0.1"}' | command git -C "$SH" hash-object -w --stdin)
     GIT_INDEX_FILE="$idx" command git -C "$SH" update-index --cacheinfo "100644,$blob,.claude-plugin/plugin.json"
+    [[ -z "${SH_FOREIGN:-}" ]] || GIT_INDEX_FILE="$idx" command git -C "$SH" update-index --add --cacheinfo "100644,$blob,$SH_FOREIGN"
     tree=$(GIT_INDEX_FILE="$idx" command git -C "$SH" write-tree)
     c=$(command git -C "$SH" commit-tree -p HEAD -m bump "$tree")
     [[ -z "$merge" ]] || c=$(command git -C "$SH" commit-tree -p HEAD -p "$c" -m merge "$tree")
@@ -563,7 +565,7 @@ bump_after() { # HEAD-OF-THE-PLAN — how far fr_bump_one came: refused, worktre
         command git -C "$SH" update-ref refs/remotes/origin/main HEAD
         command git -C "$SH" update-ref -d refs/remotes/origin/release/v1.0.1
         if [[ -n "${SH_PUSHED:-}" ]]; then
-            command git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(sh_bump_commit)"
+            command git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "${SH_BRANCH:-$(sh_bump_commit)}"
         fi
         fr_bump_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last:"1.0.0",head:$h,classification:"BUMP"}')"
     ) 2>&1
@@ -592,8 +594,48 @@ check "bump: an open bump PR stays when nothing changed (control)" yes \
     "$(grep -q '^OK demo v1.0.1 PR already open' <<< "$(SH_PUSHED=1 SH_OPEN=1 bump_after "$(git -C "$SH" rev-parse HEAD)")" && echo yes || echo no)"
 check "bump: a surveyed commit that is gone stops it" yes \
     "$(grep -q '^FAIL demo: surveyed head 0123456789012345678901234567890123456789 is unknown here' <<< "$(bump_after 0123456789012345678901234567890123456789)" && echo yes || echo no)"
-check "bump: a plan row without a surveyed head goes on, with a warning" "yes yes" \
-    "$(sh_out=$(bump_after ""); grep -q '^WARN: plan row carries no surveyed head' <<< "$sh_out" && echo yes || echo no) $(grep -q '^reached:worktree' <<< "$(bump_after "")" && echo yes || echo no)"
+sh_out=$(bump_after "")
+check "bump: a plan row without a surveyed head stops it" "yes no" \
+    "$(grep -q '^FAIL demo: the plan row carries no surveyed head' <<< "$sh_out" && echo yes || echo no) $(grep -q '^reached:' <<< "$sh_out" && echo yes || echo no)"
+sh_out=$(SH_PUSHED=1 SH_OPEN=1 SH_FOREIGN=skills/demo/scripts/x.sh bump_after "$(git -C "$SH" rev-parse HEAD)")
+check "bump: a foreign file on the branch of an open bump PR is refused and disarmed" "reached:disarm yes" \
+    "$(grep '^reached:' <<< "$sh_out" | paste -sd ' ' -) $(grep -q '^FAIL demo: the bump changes more than the version files (skills/demo/scripts/x.sh)' <<< "$sh_out" && echo yes || echo no)"
+SH_BEFORE_CI=$(git -C "$SH" rev-parse HEAD)
+for ci_file in .github/workflows/release.yml .github/actions/build/action.yml .github/scripts/pack.sh .gitlab-ci.yml; do
+    mkdir -p "$(dirname "$SH/$ci_file")"; echo x > "$SH/$ci_file"
+    git -C "$SH" add -A && git -C "$SH" commit -qm "changes $ci_file"
+    check "bump: a CI file that changed after the survey stops it: $ci_file" yes \
+        "$(grep -qF "FAIL demo: the default branch has changes that the survey did not see ($ci_file)" <<< "$(bump_after "$(git -C "$SH" rev-parse HEAD^)")" && echo yes || echo no)"
+done
+mkdir -p "$SH/.github"; echo x > "$SH/.github/CODEOWNERS"
+git -C "$SH" add -A && git -C "$SH" commit -qm "changes no workflow"
+check "bump: another file under .github does not stop it (control)" yes \
+    "$(grep -q '^reached:worktree' <<< "$(bump_after "$(git -C "$SH" rev-parse HEAD^)")" && echo yes || echo no)"
+git -C "$SH" reset -q --hard "$SH_BEFORE_CI"
+# The branch was pushed, the run ended before the PR, and then a doc changed.
+sh_branch=$(sh_bump_commit)
+echo later > "$SH/docs/later.md"; git -C "$SH" add -A && git -C "$SH" commit -qm "a later doc"
+check "bump: a pushed branch is adopted when only a file that ships nothing changed after it" yes \
+    "$(grep -q '^reached:pr' <<< "$(SH_PUSHED=1 SH_BRANCH="$sh_branch" bump_after "$SH_BEFORE_CI")" && echo yes || echo no)"
+sh_out=$(SH_PUSHED=1 SH_FOREIGN=skills/demo/scripts/x.sh bump_after "$(git -C "$SH" rev-parse HEAD)")
+check "bump: a pushed branch with a foreign file is not adopted" "yes no" \
+    "$(grep -q '^FAIL demo: the bump changes more than the version files (skills/demo/scripts/x.sh).*is not adopted' <<< "$sh_out" && echo yes || echo no) $(grep -q '^reached:pr' <<< "$sh_out" && echo yes || echo no)"
+echo later > "$SH/skills/demo/references/b.md"; git -C "$SH" add -A && git -C "$SH" commit -qm "a later reference"
+sh_out=$(SH_PUSHED=1 SH_BRANCH="$sh_branch" bump_after "$(git -C "$SH" rev-parse HEAD)")
+check "bump: a pushed branch from before a shipped change is refused, also with a new plan" "yes no" \
+    "$(grep -q '^FAIL demo: the remote branch release/v1.0.1 was made before the last change of main' <<< "$sh_out" && echo yes || echo no) $(grep -q '^reached:pr' <<< "$sh_out" && echo yes || echo no)"
+# A worktree that an earlier run left: its bump holds the changelog of its base.
+git -C "$SH" worktree add -q "$WORK/surveyed/left" -b release/v1.0.1
+echo '{"name":"demo","version":"1.0.1"}' > "$WORK/surveyed/left/.claude-plugin/plugin.json"
+git -C "$WORK/surveyed/left" commit -qam bump
+git -C "$SH" update-ref refs/remotes/origin/main HEAD
+check "bump: a bump in a leftover worktree is reused on the same default branch (control)" "0 reusing" \
+    "$(run_out=$(fr_resume_worktree demo "$WORK/surveyed/left" release/v1.0.1 1.0.1 main "$SH" 2>&1); echo "$? $(cut -d' ' -f1 <<< "$run_out")")"
+git -C "$SH" update-ref refs/remotes/origin/main "$(git -C "$SH" commit-tree -p HEAD -m "main moved" "HEAD^{tree}")"
+check "bump: a bump in a leftover worktree is refused after the default branch moved" "1 yes" \
+    "$(run_out=$(fr_resume_worktree demo "$WORK/surveyed/left" release/v1.0.1 1.0.1 main "$SH" 2>&1); echo "$? $(grep -q '^FAIL demo: the bump in .* was made before the last change of main.*branch -D release/v1.0.1' <<< "$run_out" && echo yes || echo "$run_out")")"
+git -C "$SH" worktree remove --force "$WORK/surveyed/left"; git -C "$SH" branch -qD release/v1.0.1
+git -C "$SH" reset -q --hard "$SH_BEFORE_CI"
 
 finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
     local head="$1" mode="$2"
@@ -603,17 +645,28 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
         FS_MERGE=$(sh_bump_commit merge)
         fr_check_origin() { :; }; fr_remote_tag_commit() { :; }
         fr_fetch_branches() { [[ "$mode" != fetch-fails ]]; }
-        fr_opened_lookup() { echo 7; }; fr_open_removals_ok() { :; }; fr_parity_from_ref() { :; }
+        fr_opened_lookup() { [[ "$mode" == no-pr ]] || echo 7; }; fr_open_removals_ok() { :; }; fr_parity_from_ref() { :; }
         fr_release_verified() { :; }; fr_cleanup_release_branch() { :; }
         host_display() { echo "test/$1"; }; host_origin_suffix() { :; }
         host_disarm_automerge() { echo call:disarm; }
+        host_remote_tip() { git -C "$SH" rev-parse HEAD; }
         host_merge_gate() { echo call:gate; [[ "$FS_STATE" == MERGED ]] || git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"; }
         host_merge_commit() { echo "$FS_MERGE"; }
-        host_find_release_pr() { [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
+        host_find_release_pr() { [[ "$mode" != no-pr ]] || return 0; [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
         fr_tag_on_tip() { echo call:tag; }
         FS_STATE=OPEN
+        git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(sh_bump_commit)"
         case "$mode" in
-            open | fetch-fails) git -C "$SH" update-ref refs/remotes/origin/main HEAD ;;
+            foreign-file)
+                git -C "$SH" update-ref refs/remotes/origin/main HEAD
+                git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(SH_FOREIGN=skills/demo/scripts/x.sh sh_bump_commit)" ;;
+            foreign-in-gate) # pushed to the release branch while the gate waits
+                git -C "$SH" update-ref refs/remotes/origin/main HEAD
+                FS_MERGE=$(SH_FOREIGN=skills/demo/scripts/x.sh sh_bump_commit merge) ;;
+            no-branch)
+                git -C "$SH" update-ref refs/remotes/origin/main HEAD
+                git -C "$SH" update-ref -d refs/remotes/origin/release/v1.0.1 ;;
+            open | fetch-fails | no-pr) git -C "$SH" update-ref refs/remotes/origin/main HEAD ;;
             open-at-version | version-before-merge) # somebody else set the planned version and shipped a file
                 local other
                 other=$(git -C "$SH" commit-tree -p HEAD -m "1.0.1 and more" "$FS_MERGE^{tree}")
@@ -633,12 +686,16 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
             later-version) # another release is already on the default branch
                 FS_STATE=MERGED
                 git -C "$SH" update-ref refs/remotes/origin/main "$(git -C "$SH" commit-tree -p "$FS_MERGE" -m "1.0.2" "$SH_HEAD^{tree}")" ;;
-            lands-in-gate) git -C "$SH" update-ref refs/remotes/origin/main "$SH_HEAD" ;;
+            lands-in-gate)
+                git -C "$SH" update-ref refs/remotes/origin/main "$SH_HEAD"
+                git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(git -C "$SH" commit-tree -p "$SH_HEAD" -m bump "$SH_HEAD^{tree}")" ;;
             *) echo "call:unknown-mode"; exit 2 ;;
         esac
         [[ "$head" != resurveyed ]] || head="$FS_MERGE"
         fr_finish_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last_tag:"v1.0.0",head:$h,classification:"BUMP"}')"
-    ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: the default branch has changes.*/unseen/p' -e 's/^FAIL demo: fetch before the merge.*/nofetch/p' | paste -sd ' ' -
+    ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: the default branch has changes.*/unseen/p' -e 's/^FAIL demo: fetch before the merge.*/nofetch/p' \
+        -e 's/^FAIL demo: the bump changes more than.*/foreign/p' -e 's/^FAIL demo: cannot compare the bump.*/nobranch/p' \
+        -e 's/^FAIL demo: the plan row carries no surveyed head.*/nohead/p' | paste -sd ' ' -
 }
 SH_NOW=$(git -C "$SH" rev-parse HEAD)
 check "finish: an unchanged default branch is merged and tagged (control)" "gate tag" "$(finish_surveyed "$SH_NOW" open)"
@@ -654,6 +711,13 @@ check "finish: a merge commit is compared at its first parent" "gate unseen" "$(
 check "finish: a failed fetch stops before the merge" "disarm nofetch" "$(finish_surveyed "$SH_NOW" fetch-fails)"
 check "finish: a change that landed before a finished merge pushes no tag" "gate unseen" "$(finish_surveyed "$SH_HEAD" merged)"
 check "finish: a change that lands while the gate waits pushes no tag" "gate unseen" "$(finish_surveyed "$SH_HEAD" lands-in-gate)"
+check "finish: a foreign file on the release branch leaves the PR unmerged and disarmed" "disarm foreign" "$(finish_surveyed "$SH_NOW" foreign-file)"
+check "finish: a foreign file that is pushed while the gate waits pushes no tag" "gate foreign" "$(finish_surveyed "$SH_NOW" foreign-in-gate)"
+check "finish: an open PR without its release branch is refused" "disarm nobranch" "$(finish_surveyed "$SH_NOW" no-branch)"
+check "finish: a plan row without a surveyed head merges nothing" "disarm nohead" "$(finish_surveyed "" open)"
+check "finish: a merged bump without a surveyed head pushes no tag" "gate nohead" "$(finish_surveyed "" merged)"
+check "finish: a prepared version without a PR and without a surveyed head pushes no tag" "nohead" "$(finish_surveyed "" no-pr)"
+check "finish: a prepared version without a PR is tagged at the surveyed head (control)" "tag" "$(finish_surveyed "$SH_NOW" no-pr)"
 
 # --- an open PR that takes back what the release ships -----------------------
 # 2026-12-24: the PR that removed a new script was open for 27 minutes when the
@@ -739,6 +803,8 @@ finish_calls() { # FAIL-ON-CALL — the calls until finish_one returned
         host_disarm_automerge() { echo call:disarm; }
         host_find_release_pr() { :; }
         fr_tag_on_tip() { echo call:tag; }
+        # The plan row here has no surveyed head; the cases above test these.
+        fr_open_bump_ok() { :; }; fr_surveyed_head_ok() { :; }; fr_bump_only_ok() { :; }
         # A file counts the calls: the first one runs in a subshell.
         fr_open_removals_ok() {
             echo x >> "$RM_CALLS"; n=$(wc -l < "$RM_CALLS")
