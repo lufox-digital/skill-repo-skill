@@ -115,7 +115,13 @@ quoted specifier or a bare version number directly after `run` or
 
 `onFailure: "block"` turns every failure of the hook — crash, timeout, missing
 uv — into a block. Claude Code honours it from v2.1.295; older clients ignore
-the field, so say so in the `compatibility` line of `SKILL.md`. A guard's
+the field, so say so in the `compatibility` line of `SKILL.md`. The only
+other value is `"continue"`: the call goes through when the hook fails, but exit 2
+still blocks, also uv's own, so a hint hook keeps its `|| true`. With any further
+value, such as `"allow"`, on a `PreToolUse`, `PermissionRequest` or
+`PreSkillShellCommand` hook, Claude Code loads nothing of the plugin, neither
+skills nor the other hooks; on other events it ignores that hook entry. `validate-skill.sh` reports such a value as an
+error. A guard's
 timeout must cover the first start on a machine without Python 3.11, when uv
 downloads one (36 MiB, 1.8 s in a `python:3.9-slim` container).
 

@@ -476,9 +476,11 @@ if not skill and hooks.is_file():
     except (OSError, ValueError) as exc:
         print("FAILED hooks/hooks.json:", ascii(str(exc)))
         config = {}
-    for groups in (config.get("hooks") or {}).values() if isinstance(config, dict) else ():
+    for event, groups in (config.get("hooks") or {}).items() if isinstance(config, dict) else ():
         for group in groups if isinstance(groups, list) else ():
             for h in (group.get("hooks") or []) if isinstance(group, dict) else ():
+                if isinstance(h, dict) and "onFailure" in h and h["onFailure"] not in ("block", "continue"):
+                    print(f'ONFAILURE {hooks.relative_to(repo)}: {event} has "onFailure": {json.dumps(h["onFailure"])}')
                 # Exec form (`args` set) passes each element as one argument.
                 if isinstance(h, dict) and isinstance(h.get("command"), str) and "args" not in h and unquoted(h["command"]):
                     print(f"QUOTE {hooks.relative_to(repo)}: " + h["command"].replace("\\", "\\\\"))
@@ -1073,6 +1075,7 @@ py_floor_report() {
             "VENV "*) error "${line#VENV } - keep uv out of the project directory: start each uv call as 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv run [--offline] --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...' or 'env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --directory \"\${CLAUDE_PLUGIN_ROOT}\" ...', and start a uv-shebang script through uv the same way; any other form can execute a .venv interpreter from the project directory; see plugin-hooks.md, section \"Start the hook script\"" ;;
             "AGENTUV "*) error "${line#AGENTUV } - starts uv in the session's directory, where uv runs a .venv interpreter it finds there; start the script as PY=\$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory \"\${CLAUDE_SKILL_DIR}\" \">=3.11\") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python \"\$PY\" <path>.py (in commands/*.md and agents/*.md the skill directory is \${CLAUDE_PLUGIN_ROOT}/skills/<name>); see repository-quality-rules.md, section \"Python-Skripte\"" ;;
             "AGENTDIRECT "*) error "${line#AGENTDIRECT } - starts a shipped script by its path; its uv shebang runs in the session's directory, where uv runs a .venv interpreter it finds there; start it in the two-step form of repository-quality-rules.md, section \"Python-Skripte\"" ;;
+            "ONFAILURE "*) error "${line#ONFAILURE } - Claude Code accepts only \"block\" and \"continue\"; with any other value it ignores the entry, or loads nothing of the plugin (PreToolUse, PermissionRequest, PreSkillShellCommand); see plugin-hooks.md, section \"Start the hook script\"" ;;
             "QUOTE "*) warning "${line#QUOTE } - put the placeholder in double quotes (\"\${CLAUDE_PLUGIN_ROOT}/...\") or use exec form with args; unquoted, a space in the install path splits it; see plugin-hooks.md" ;;
         esac
     done <<<"$1"

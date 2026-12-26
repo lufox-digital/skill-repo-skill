@@ -1622,6 +1622,29 @@ for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb
         echo "  FAIL [hook-uv-dir] $quiet keeps uv out of the project and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
 
+echo "== Hook entries use an onFailure value that Claude Code accepts =="
+# Case one is git-workflow-skill's REPL entry as v1.50.1 shipped it: Claude Code
+# rejected "allow" and then loaded nothing of the plugin.
+f_dir="$(mktemp -d)"; mkdir -p "$f_dir/skills/d" "$f_dir/hooks"
+printf '%s\n' "$PY_MANIFEST" > "$f_dir/plugin.json"
+printf -- '---\nname: d\ndescription: "Use when exercising the hook onFailure check."\n---\n\n# D\n' > "$f_dir/skills/d/SKILL.md"
+# shellcheck disable=SC2016
+printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "REPL", "hooks": [' \
+    '  {"type": "command", "command": "env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --directory \"${CLAUDE_PLUGIN_ROOT}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/deny_repl_pr_poll.py\"", "timeout": 30, "onFailure": "allow"},' \
+    '  {"type": "command", "command": "true a_block", "onFailure": "block"},' \
+    '  {"type": "command", "command": "true a_continue", "onFailure": "continue"},' \
+    '  {"type": "command", "command": "true a_unset"},' \
+    '  {"type": "command", "command": "true a_null", "onFailure": null}' \
+    ']}]}}' > "$f_dir/hooks/hooks.json"
+f_out="$(cd "$f_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
+rm -rf "$f_dir"
+for want in 'PreToolUse has "onFailure": "allow"' 'PreToolUse has "onFailure": null'; do
+    if grep -F -- "$want" <<<"$f_out" | grep -qF 'ERROR:'; then ((PASS++)); else
+        echo "  FAIL [hook-on-failure] expected an ERROR '$want'"; ((FAIL++)); fi
+done
+if [[ "$(grep -cF 'has "onFailure"' <<<"$f_out")" -eq 2 ]]; then ((PASS++)); else
+    echo "  FAIL [hook-on-failure] block, continue and a missing key must stay quiet"; ((FAIL++)); fi
+
 echo "== Hook check reads only regular files =="
 # A hook target that is a special file must not stall the scan: the read
 # never ends, and the `|| true` wrapper of the scan hides the abort. A FIFO
