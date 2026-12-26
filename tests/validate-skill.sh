@@ -22,6 +22,9 @@ VALIDATOR="$REPO_ROOT/skills/skill-repo/scripts/validate-skill.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# A Git hook exports GIT_DIR; the fixtures would then write to the caller's
+# repository, and the validator would read its origin.
+while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
 
 # yaml-disabling shim: a python3 that comes first on PATH and starts the real one with
 # -S, so no installed package is found and the stdlib fallback runs. PYTHONPATH cannot do
