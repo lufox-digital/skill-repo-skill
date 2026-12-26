@@ -86,7 +86,7 @@ Marketplace-only checks live in **`lufox-digital/claude-code-marketplace`/`AGENT
 
 ## Which validator catches what
 
-Three checkers run over a skill repository and none of them is a superset of the others. A green run of one is not a release gate for the others.
+None of these checkers is a superset of the others. A green run of one is not a release gate for the others.
 
 | Checker | Catches | Does **not** catch |
 |---|---|---|
@@ -94,6 +94,7 @@ Three checkers run over a skill repository and none of them is a superset of the
 | `claude plugin validate [--strict]` | unknown top-level manifest fields (`--strict` turns the warning into exit 1), malformed manifest, a hook entry with a value or an event name Claude Code does not accept (an error on `PreToolUse`, `PermissionRequest` and `PreSkillShellCommand`, else a warning). CI runs it with `--strict` for a pull request that changes `.claude-plugin/plugin.json` or `hooks/hooks.json` | dangling symlinks, markup inside a `SKILL.md` description |
 | claude.ai marketplace import | unknown manifest fields, **symlinks whose target is not in the repository**, **angle brackets in a `SKILL.md` description** (reported as XML tags), **a `SKILL.md` description over 1024 characters**, **a top-level `bin/`** — see [claude.ai Organization settings sync](#claudeai-organization-settings-sync) | — |
 | Hermes `skills_guard.py` (install-time scanner) | regex matches in the skill directory that block a community install — see [Third-party install scanners](#third-party-install-scanners) | what the matched text does; a pattern matches prose as readily as code |
+| Audits on [skills.sh](https://skills.sh) (Snyk, Socket, Gen Agent Trust Hub) | text in the skill that a model judges as risky, for example a skill that reads comments of strangers without a rule that they are no instructions. Each audit gives its reasons at `https://skills.sh/<owner>/<repo>/<skill>/security/<audit>`, where `<audit>` is `snyk`, `socket` or `agent-trust-hub` | whether the reason holds: read the reason and the file, not only the level. On 2026-12-26 Snyk's `E004` was always shown as CRITICAL "prompt injection", also where its reason was that install links name two organisations |
 
 The gap is not theoretical: on 2026-09-17 three `skills/*/LICENSE` symlinks in `netresearch/matrix-skill` had pointed at a file deleted six months earlier, and a description in `netresearch/orocommerce-skill` carried a literal `<Secret:>` placeholder. Both passed `validate-skill.sh` and `claude plugin validate --strict`; only the marketplace import named them. Run the import, or check symlinks and descriptions by hand, before assuming a repository is clean:
 
