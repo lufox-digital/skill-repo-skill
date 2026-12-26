@@ -861,10 +861,13 @@ fr_opened_lookup() { # REPO — id of the PR/MR this sweep opened, or empty.
 # Bump phase
 # ---------------------------------------------------------------------------
 fr_before_bump() { # GITDIR COMMIT VERSION — the default branch before the bump:
-    # the first ancestor of COMMIT, along the first parents, with another version.
-    # For a merge commit or a squash that is COMMIT^1; a rebased PR can hold more
-    # commits than the bump.
+    # the first parent of a merge commit. A rebased PR can hold more commits than
+    # the bump, so there it is the first ancestor with another version.
     local gitdir="$1" c="$2" version="$3"
+    if git -C "$gitdir" rev-parse -q --verify "$c^2" > /dev/null; then
+        echo "$c^1"
+        return 0
+    fi
     while c=$(git -C "$gitdir" rev-parse -q --verify "$c^1") \
         && [[ "$(fr_show_version "$gitdir" "$c" ".claude-plugin/plugin.json" 2> /dev/null)" == "$version" ]]; do :; done
     echo "${c:-$2^1}"
@@ -879,7 +882,8 @@ fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
         echo "WARN: plan row carries no surveyed head — releasing the current state unverified against the survey"
         return 0
     fi
-    if ! drift=$(git -C "$gitdir" -c core.quotePath=false diff --no-renames --name-only "$head" "$ref" 2> /dev/null); then
+    # -z: git quotes a name with a tab or a quote otherwise, and the patterns miss it.
+    if ! drift=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$head" "$ref" 2> /dev/null | tr '\0' '\n'); then
         echo "FAIL $repo: surveyed head $head is unknown here (force-push?) — re-run survey"
         return 1
     fi
@@ -887,6 +891,22 @@ fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
     [[ -n "$drift" ]] || return 0
     echo "FAIL $repo: the default branch has changes that the survey did not see ($(paste -sd ' ' - <<< "$drift")) — re-run survey, read them, and re-plan this repo"
     return 1
+}
+
+fr_open_bump_ok() { # REPO GITDIR PR-ID SURVEYED-HEAD REF — the same check for a
+    # bump PR that is open: bump may have armed its auto-merge, so a change that
+    # the survey did not see turns that off before the refusal.
+    local repo="$1" gitdir="$2" prid="$3" head="$4" ref="$5" out rc=0
+    out=$(fr_surveyed_head_ok "$repo" "$gitdir" "$head" "$ref") || rc=1
+    if [[ "$rc" -ne 0 ]]; then
+        if declare -F host_disarm_automerge > /dev/null; then
+            host_disarm_automerge "$repo" "$prid" < /dev/null
+        fi
+        out+="; close the bump PR and delete its branch first, because its release text describes the old survey"
+    fi
+    # The reason comes last: the summary prints the last line of the log.
+    [[ -z "$out" ]] || echo "$out"
+    return "$rc"
 }
 
 fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
@@ -955,6 +975,7 @@ fr_bump_one() { # ROW — runs inside the per-repo subshell; log via redirection
                         return 1
                     fi
                     [[ -n "$(fr_opened_lookup "$repo")" ]] || fr_record_opened "$repo" "$prid" "$prurl" "$branch"
+                    fr_open_bump_ok "$repo" "$gitdir" "$prid" "$(jq -r '.head // ""' <<< "$row")" "origin/$default" || return 1
                     echo "OK $repo v$version PR already open: $prurl"
                     return 0
                     ;;
@@ -1374,8 +1395,8 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
     if [[ -n "$prid" ]]; then
         # Before the merge, so that the bump stays off the default branch, and
         # again before the tag, because the merge gate can wait for long.
-        fr_fetch_branches "$gitdir" > /dev/null || true
-        local held hold_rc=0
+        local held hold_rc=0 fetched=1
+        fr_fetch_branches "$gitdir" > /dev/null || fetched=0
         held=$(fr_open_removals_ok "$repo" "$gitdir" "$last_tag" "origin/$default" "$default") || hold_rc=1
         if [[ "$hold_rc" -ne 0 ]] && declare -F host_disarm_automerge > /dev/null; then
             # bump may have armed auto-merge, which would merge it anyway
@@ -1388,15 +1409,20 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
         # the default branch holds the bump, and only the check after the merge fits.
         local prstate
         prstate=$(host_find_release_pr "$repo" "${FR_BRANCH_PREFIX}${version}" < /dev/null | awk '{print tolower($3)}' || true)
-        # The version answers too, for a merged PR whose state cannot be read.
-        if [[ "$prstate" != "merged" ]] \
-            && [[ "$(fr_show_version "$gitdir" "origin/$default" ".claude-plugin/plugin.json" 2> /dev/null)" != "$version" ]] \
-            && ! held=$(fr_surveyed_head_ok "$repo" "$gitdir" "$head" "origin/$default"); then
-            if declare -F host_disarm_automerge > /dev/null; then
-                host_disarm_automerge "$repo" "$prid" < /dev/null
+        # The version answers only for a PR whose state cannot be read.
+        if [[ -z "$prstate" ]] \
+            && [[ "$(fr_show_version "$gitdir" "origin/$default" ".claude-plugin/plugin.json" 2> /dev/null)" == "$version" ]]; then
+            prstate=merged
+        fi
+        if [[ "$prstate" != "merged" ]]; then
+            if [[ "$fetched" -eq 0 ]]; then
+                if declare -F host_disarm_automerge > /dev/null; then
+                    host_disarm_automerge "$repo" "$prid" < /dev/null
+                fi
+                echo "FAIL $repo: fetch before the merge — the survey check needs the current default branch"
+                return 1
             fi
-            echo "$held"
-            return 1
+            fr_open_bump_ok "$repo" "$gitdir" "$prid" "$head" "origin/$default" || return 1
         fi
         host_merge_gate "$repo" "$prid" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
         echo "merged."
