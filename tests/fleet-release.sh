@@ -531,17 +531,18 @@ echo '{"name":"demo","version":"1.0.0"}' > "$SH/.claude-plugin/plugin.json"
 git -C "$SH" add -A && git -C "$SH" commit -qm "surveyed"
 SH_HEAD=$(git -C "$SH" rev-parse HEAD)
 sh_bump_commit() { # [MERGE] — a commit on HEAD that raises the version; MERGE merges it
-    local idx="$WORK/surveyed/index" blob tree c
+    local merge="${1:-}" idx="$WORK/surveyed/index" blob tree c
     rm -f "$idx"
     GIT_INDEX_FILE="$idx" command git -C "$SH" read-tree HEAD
     blob=$(echo '{"name":"demo","version":"1.0.1"}' | command git -C "$SH" hash-object -w --stdin)
     GIT_INDEX_FILE="$idx" command git -C "$SH" update-index --cacheinfo "100644,$blob,.claude-plugin/plugin.json"
     tree=$(GIT_INDEX_FILE="$idx" command git -C "$SH" write-tree)
     c=$(command git -C "$SH" commit-tree -p HEAD -m bump "$tree")
-    [[ -z "${1:-}" ]] || c=$(command git -C "$SH" commit-tree -p HEAD -p "$c" -m merge "$tree")
+    [[ -z "$merge" ]] || c=$(command git -C "$SH" commit-tree -p HEAD -p "$c" -m merge "$tree")
     echo "$c"
 }
 bump_after() { # HEAD-OF-THE-PLAN — how far fr_bump_one came: refused, worktree or pr
+    local head="$1"
     # shellcheck disable=SC2030,SC2031,SC2034,SC2329  # subshell on purpose; fr_bump_one reads the variable and calls the stubs
     (
         FR_BASE_DIR="$WORK/surveyed"
@@ -556,7 +557,7 @@ bump_after() { # HEAD-OF-THE-PLAN — how far fr_bump_one came: refused, worktre
         if [[ -n "${SH_PUSHED:-}" ]]; then
             command git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(sh_bump_commit)"
         fi
-        fr_bump_one "$(jq -nc --arg h "$1" '{repo:"demo",version:"1.0.1",last:"1.0.0",head:$h,classification:"BUMP"}')"
+        fr_bump_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last:"1.0.0",head:$h,classification:"BUMP"}')"
     ) 2>&1
 }
 check "bump: an unchanged default branch goes on to the worktree" yes \
@@ -582,7 +583,8 @@ check "bump: a surveyed commit that is gone stops it" yes \
 check "bump: a plan row without a surveyed head goes on, with a warning" "yes yes" \
     "$(sh_out=$(bump_after ""); grep -q '^WARN: plan row carries no surveyed head' <<< "$sh_out" && echo yes || echo no) $(grep -q '^reached:worktree' <<< "$(bump_after "")" && echo yes || echo no)"
 
-finish_surveyed() { # HEAD-OF-THE-PLAN open|merged|lands-in-gate — the steps fr_finish_one reached
+finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
+    local head="$1" mode="$2"
     # shellcheck disable=SC2030,SC2031,SC2034,SC2329  # subshell on purpose; fr_finish_one reads the variable and calls the stubs
     (
         FR_BASE_DIR="$WORK/surveyed"
@@ -597,7 +599,7 @@ finish_surveyed() { # HEAD-OF-THE-PLAN open|merged|lands-in-gate — the steps f
         host_find_release_pr() { [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
         fr_tag_on_tip() { echo call:tag; }
         FS_STATE=OPEN
-        case "$2" in
+        case "$mode" in
             open) git -C "$SH" update-ref refs/remotes/origin/main HEAD ;;
             state-unreadable) FS_STATE=UNREADABLE; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
             merged) FS_STATE=MERGED; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
@@ -609,9 +611,10 @@ finish_surveyed() { # HEAD-OF-THE-PLAN open|merged|lands-in-gate — the steps f
                 FS_STATE=MERGED
                 git -C "$SH" update-ref refs/remotes/origin/main "$(git -C "$SH" commit-tree -p "$FS_MERGE" -m "1.0.2" "$SH_HEAD^{tree}")" ;;
             lands-in-gate) git -C "$SH" update-ref refs/remotes/origin/main "$SH_HEAD" ;;
+            *) echo "call:unknown-mode"; exit 2 ;;
         esac
-        [[ "$1" != resurveyed ]] || set -- "$FS_MERGE" "$2"
-        fr_finish_one "$(jq -nc --arg h "$1" '{repo:"demo",version:"1.0.1",last_tag:"v1.0.0",head:$h,classification:"BUMP"}')"
+        [[ "$head" != resurveyed ]] || head="$FS_MERGE"
+        fr_finish_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last_tag:"v1.0.0",head:$h,classification:"BUMP"}')"
     ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: the default branch has changes.*/unseen/p' | paste -sd ' ' -
 }
 SH_NOW=$(git -C "$SH" rev-parse HEAD)
