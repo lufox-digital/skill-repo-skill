@@ -246,6 +246,18 @@ for t in tests/*.py; do python3 "$t" || { echo "FAILED: $t"; rc=1; }; done
 (exit "$rc")
 ```
 
+CI adds two conditions: the temporary directory lies inside another Git repository, and one Git setting comes from `GIT_CONFIG_COUNT`. To reproduce a test that fails only there, set it up first, in the same shell:
+
+```bash
+outer="$(mktemp -d)"
+mkdir "$outer/tmp"
+git -C "$outer" init -q -b main
+git -C "$outer" -c user.name=outer -c user.email=outer@example.invalid \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m "Outer repository"
+git -C "$outer" remote add origin https://github.com/example/outer.git
+export TMPDIR="$outer/tmp" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=example.outer GIT_CONFIG_VALUE_0=1
+```
+
 - `validate-skill.sh`, `validate-skill-architecture.sh`, `portable-manifest.sh`, `mechanical-coverage.sh`: the validator's verdicts (frontmatter parsing on both parser paths, multi-skill discovery, size budgets, dangling paths, `allowed-tools`, README install lines, release path, script-test lookup, `plugin.json`) and `sync-plugin-manifest.sh`, `bump-version.sh`, `check-version-parity.sh`.
 - `agent-evidence.py`: captured ATIF/Claude evidence, completion and failure paths, Unicode, artifact integrity and path confinement.
 - `validate-evals.sh`, `run-ab-evals.sh`: the eval validator on the three eval formats, and the A/B runner's provenance, sampling, gates and argument handling.
@@ -254,6 +266,7 @@ for t in tests/*.py; do python3 "$t" || { echo "FAILED: $t"; rc=1; }; done
 - `run-hook.sh`: the entry point of the pre-commit hooks: the script from `main`, the fallback to the pinned copy, and a commit in a linked worktree.
 - `validate-python-lint.sh`: the "Python lint" step of `validate.yml` on fixture repositories, including the ty type check and its exclusion of `.skill-repo-tools`.
 - `claude-plugin-validate-step.sh`: the "Claude plugin validation" step of `validate.yml` on fixture repositories: which pull requests run it, and that its verdict fails the step.
+- `tests-workflow.sh`: the shell steps of `tests.yml` on fixture repositories: what it counts, which tests it finds, `require_tests`, and the outer repository around the test legs.
 - `workflow-triggers.py`: the events on which `tests.yml`, `validate.yml` and `eval-validate.yml` run or skip, in this repository and in the caller template, and which copy of the validator `validate.yml` runs.
 
 Each file prints a `FAIL` line naming each check that did not hold, ends with a summary line (except `audit-skills.sh`, whose failure output is its `FAIL` lines), and exits non-zero on any failure. The loop above runs every file and returns non-zero if any of them failed. Some files also print a line for each passing check (`ok`, `PASS` or `[OK]`).

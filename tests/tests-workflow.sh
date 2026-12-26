@@ -200,6 +200,52 @@ for layout in scripts skills/a/checker; do
     check "$layout/: require_tests passes once a test ran" 1 "$(grep -c '^step exit: 0$' <<<"$report")"
 done
 
+# --- 4. the test legs run inside another repository --------------------------
+# A test that finds its caller's repository or Git settings passes on a clean
+# runner and fails on a contributor's machine. The environment comes from the
+# file the step writes, so dropping a line there fails here. CI runs this file
+# in such an environment itself; the values it brings are removed first.
+unset TMPDIR GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+place="Place the tests inside another repository"
+placed_before_legs="$(python3 - "$WORKFLOW" "$place" <<'PY'
+import sys
+
+names = [
+    l.strip().removeprefix("- name: ")
+    for l in open(sys.argv[1]).read().splitlines()
+    if l.strip().startswith("- name: ")
+]
+legs = ("Shell tests", "Python tests", "PHP tests")
+ok = sys.argv[2] in names and all(names.index(sys.argv[2]) < names.index(l) for l in legs)
+print("yes" if ok else "no")
+PY
+)"
+check "the outer repository exists before every test leg" yes "$placed_before_legs"
+# The legs run after a failed step, so this one has to as well.
+check "the outer repository is made after a failed step too" 1 \
+    "$(grep -A1 -- "- name: $place$" "$WORKFLOW" | grep -c 'if: always()$')"
+
+repo="$WORK/outer"
+mkdir -p "$repo/tests" "$repo/runner-temp"
+: > "$repo/.env"
+run_step "$place" "$repo" RUNNER_TEMP="$repo/runner-temp" GITHUB_ENV="$repo/.env" > "$WORK/place.log"
+mapfile -t outer_env < "$repo/.env"
+cat > "$repo/tests/where.sh" <<'EOF'
+dir="$(mktemp -d)"
+echo "repository: $(git -C "$dir" rev-parse --show-toplevel 2>&1)"
+echo "commit: $(git -C "$dir" log -1 --format=%s 2>&1)"
+echo "origin: $(git -C "$dir" remote get-url origin 2>&1)"
+echo "setting: $(git config example.outer)"
+EOF
+leg="$(run_step "Shell tests" "$repo" "${outer_env[@]}" SHELL_GLOB="tests/*.sh")"
+check "a temporary directory lies inside the outer repository" 1 \
+    "$(grep -cxF "repository: $(cd "$repo/runner-temp" && pwd -P)/outer-repository" <<<"$leg")"
+check "the outer repository has a commit" 1 "$(grep -c '^commit: Outer repository$' <<<"$leg")"
+check "the outer repository has an origin" 1 \
+    "$(grep -c '^origin: https://github.com/example/outer.git$' <<<"$leg")"
+check "the leg sees the GIT_CONFIG_COUNT entry" 1 "$(grep -c '^setting: 1$' <<<"$leg")"
+
 echo
 if [[ "$fail" -eq 0 ]]; then
     echo "All tests.yml step tests passed"
