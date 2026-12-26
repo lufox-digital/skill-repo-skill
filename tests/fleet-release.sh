@@ -169,6 +169,12 @@ if git -C "$CLONE" tag -s v1.1.0 -m v1.1.0 "$TIP" 2> /dev/null; then
 else
     echo "  skip signed-tag recovery tests (ssh signing unavailable)"
 fi
+# A tag larger than the pipe buffer: a pipe into grep -q ends the writer early,
+# and pipefail then reports a signature that was found as missing.
+{ printf -- '-----BEGIN PGP SIGNATURE-----\n'; yes 'a long release note' | head -n 20000; } > "$WORK/large-tag.txt"
+git -C "$CLONE" tag -a v1.3.0 -F "$WORK/large-tag.txt" "$TIP"
+check "the signature of a large tag is found" yes \
+    "$(set -o pipefail; fr_tag_is_signed "$CLONE" v1.3.0 2> /dev/null && echo yes || echo no)"
 ( cd "$CLONE" && echo y >> f && git add f && git commit -q -m second )
 TIP2=$(git -C "$CLONE" rev-parse HEAD)
 git -C "$CLONE" tag -a v1.2.0 -m v1.2.0 "$TIP"   # points at the OLD commit

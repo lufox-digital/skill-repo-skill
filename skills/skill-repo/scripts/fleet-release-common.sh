@@ -420,7 +420,7 @@ fr_remote_tag_commit() { # GITDIR TAG — the COMMIT a remote tag points at, or
     local gitdir="$1" tag="$2" out
     out=$(git -C "$gitdir" ls-remote origin \
         "refs/tags/$tag" "refs/tags/$tag^{}" 2> /dev/null) || return 2
-    if printf '%s\n' "$out" | grep -q "refs/tags/$tag\^{}$"; then
+    if grep -q "refs/tags/$tag\^{}$" <<< "$out"; then
         printf '%s\n' "$out" | awk '/\^\{\}$/ { print $1 }'
     else
         printf '%s\n' "$out" | awk 'NF { print $1; exit }'
@@ -430,7 +430,7 @@ fr_remote_tag_commit() { # GITDIR TAG — the COMMIT a remote tag points at, or
 fr_tag_is_signed() { # GITDIR TAG — annotated AND carrying a signature block;
     # a crashed run's own tag was created with -s, anything else is suspect
     [[ "$(git -C "$1" cat-file -t "$2" 2> /dev/null)" == "tag" ]] || return 1
-    git -C "$1" cat-file tag "$2" | grep -Eq -- '-----BEGIN (PGP|SSH) SIGNATURE-----'
+    grep -Eq -- '-----BEGIN (PGP|SSH) SIGNATURE-----' <<< "$(git -C "$1" cat-file tag "$2")"
 }
 
 fr_tag_on_tip() { # GITDIR TAG TIP — signed tag on the verified remote tip; no
