@@ -26,6 +26,13 @@ trap 'rm -rf "$TMP"' EXIT
 # repository, and the validator would read its origin.
 while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
 
+# The validator starts an installed `claude`. This stub accepts every plugin, so
+# the verdicts do not depend on what the machine has.
+mkdir -p "$TMP/_claude"
+printf '%s\n' '#!/bin/sh' "echo '{\"success\": true, \"manifest\": {\"errors\": [], \"warnings\": []}, \"contents\": []}'" > "$TMP/_claude/claude"
+chmod +x "$TMP/_claude/claude"
+export PATH="$TMP/_claude:$PATH"
+
 # yaml-disabling shim: a python3 that comes first on PATH and starts the real one with
 # -S, so no installed package is found and the stdlib fallback runs. PYTHONPATH cannot do
 # that, because the validator starts Python isolated (-I).
@@ -1661,6 +1668,48 @@ for want in 'PreToolUse has "onFailure": "allow"' 'PreToolUse has "onFailure": n
 done
 if [[ "$(grep -cF 'has "onFailure"' <<<"$f_out")" -eq 2 ]]; then ((PASS++)); else
     echo "  FAIL [hook-on-failure] block, continue and a missing key must stay quiet"; ((FAIL++)); fi
+
+echo "== The verdict of claude plugin validate counts =="
+c_dir="$(mktemp -d)"; mkdir -p "$c_dir/skills/d" "$c_dir/.claude-plugin" "$c_dir/_bin"
+printf '%s\n' "$PY_MANIFEST" | tee "$c_dir/plugin.json" > "$c_dir/.claude-plugin/plugin.json"
+printf -- '---\nname: d\ndescription: "Use when exercising the claude plugin validate check."\n---\n\n# D\n' > "$c_dir/skills/d/SKILL.md"
+# claude_run <report> [exit code] — the lines about `claude plugin validate` for a claude that prints the report
+claude_run() {
+    printf '%s\n' "$1" > "$c_dir/_bin/report"
+    # shellcheck disable=SC2016 # the stub expands its own arguments
+    printf '%s\n' '#!/bin/sh' '[ "$1 $2 $3" = "plugin validate --json" ] && cat "${0%/*}/report"' "exit ${2:-0}" > "$c_dir/_bin/claude"
+    chmod +x "$c_dir/_bin/claude"
+    (cd "$c_dir" && PATH="$c_dir/_bin:$SHIM:$PATH" bash "$VALIDATOR" . 2>&1) | grep -F 'claude plugin validate'
+}
+# expect_claude <label> <OK|WARNING|ERROR|SKIPPED> <text> <output> — one line, of that level, with that text
+expect_claude() {
+    if [[ "$(grep -c . <<<"$4")" -eq 1 && "$4" == *"$2:"*"$3"* ]]; then ((PASS++)); else
+        echo "  FAIL [claude-validate] $1: expected one $2 line with '$3', got: $4"; ((FAIL++)); fi
+}
+# Case one is the report on git-workflow-skill v1.50.1, shortened to the fields that are read.
+expect_claude "a refused hook" ERROR 'hooks/hooks.json: hooks: hooks.PreToolUse.1.hooks.0: Invalid command hook (onFailure: Invalid option: expected one of "continue"|"block")' \
+    "$(claude_run '{"success": false, "manifest": {"file": ".claude-plugin/plugin.json", "errors": [], "warnings": []}, "contents": [{"file": "hooks/hooks.json", "warnings": [], "errors": [{"path": "hooks", "message": "hooks.PreToolUse.1.hooks.0: Invalid command hook (onFailure: Invalid option: expected one of \"continue\"|\"block\")", "code": null}]}]}' 1)"
+expect_claude "a refused manifest" ERROR '.claude-plugin/plugin.json: skills: Invalid input' \
+    "$(claude_run '{"success": false, "manifest": {"file": ".claude-plugin/plugin.json", "errors": [{"path": "skills", "message": "Invalid input"}], "warnings": []}, "contents": []}' 1)"
+expect_claude "an ignored hook entry" WARNING 'hooks/hooks.json: hooks: SessionStart entry ignored' \
+    "$(claude_run '{"success": true, "manifest": {"errors": [], "warnings": []}, "contents": [{"file": "hooks/hooks.json", "errors": [], "warnings": [{"path": "hooks", "message": "SessionStart entry ignored"}]}]}')"
+expect_claude "a refusal without an error" ERROR 'failed without naming an error' "$(claude_run '{"success": false, "manifest": {"errors": [], "warnings": []}, "contents": []}' 1)"
+expect_claude "an accepted plugin" OK 'accepts the plugin' "$(claude_run '{"success": true, "manifest": {"errors": [], "warnings": []}, "contents": []}')"
+expect_claude "a release without --json" WARNING 'gave no report' "$(claude_run "error: unknown option '--json'" 1)"
+expect_claude "a report of another shape" WARNING 'gave no report' "$(claude_run '{"result": []}')"
+# A PATH without claude keeps every other tool: a directory that holds claude is
+# replaced by links to the rest of it, because that can be /usr/bin.
+NO_CLAUDE=""; n=0
+while IFS= read -r -d : p; do
+    if [[ -x "$p/claude" ]]; then
+        n=$((n + 1)); mkdir "$c_dir/_rest$n"
+        ln -s "$p"/* "$c_dir/_rest$n/"; rm "$c_dir/_rest$n/claude"; p="$c_dir/_rest$n"
+    fi
+    NO_CLAUDE+="${NO_CLAUDE:+:}$p"
+done <<<"$PATH:"
+expect_claude "claude is not installed" SKIPPED 'is not installed' \
+    "$(cd "$c_dir" && PATH="$SHIM:$NO_CLAUDE" bash "$VALIDATOR" . 2>&1 | grep -F 'claude plugin validate')"
+rm -rf "$c_dir"
 
 echo "== Hook check reads only regular files =="
 # A hook target that is a special file must not stall the scan: the read

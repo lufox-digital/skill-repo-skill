@@ -120,8 +120,12 @@ other value is `"continue"`: the call goes through when the hook fails, but exit
 still blocks, also uv's own, so a hint hook keeps its `|| true`. With any further
 value, such as `"allow"`, on a `PreToolUse`, `PermissionRequest` or
 `PreSkillShellCommand` hook, Claude Code loads nothing of the plugin, neither
-skills nor the other hooks; on other events it ignores that hook entry. `validate-skill.sh` reports such a value as an
-error. A guard's
+skills nor the other hooks; on other events it ignores that hook entry.
+`validate-skill.sh` reports such a value as an error. For every other value,
+run `claude plugin validate --strict .`: without `--strict`, a hook entry that
+Claude Code ignores, for example one with an unknown event name, is only a
+warning with exit code 0. When `claude` is installed, `validate-skill.sh` runs
+the command and reports its errors and warnings. A guard's
 timeout must cover the first start on a machine without Python 3.11, when uv
 downloads one (36 MiB, 1.8 s in a `python:3.9-slim` container).
 
