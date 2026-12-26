@@ -153,6 +153,28 @@ jobs:
         if: steps.detect_php.outputs.count != '0' && hashFiles('composer.json') != ''
         run: composer install --no-interaction --no-progress --no-plugins
 
+      # A script or a test can find a repository or a Git setting it did not make:
+      # its caller's. The legs below therefore run with TMPDIR inside a scratch
+      # repository that has an origin, and with one GIT_CONFIG_COUNT entry. A
+      # test that needs "no repository here" sets GIT_CEILING_DIRECTORIES to the
+      # directory that holds its own; one that needs a repository name creates
+      # its own repository and origin.
+      - name: Place the tests inside another repository
+        if: always()
+        run: |
+          outer="$RUNNER_TEMP/outer-repository"
+          mkdir -p "$outer/tmp"
+          git -C "$outer" init -q -b main
+          git -C "$outer" -c user.name=outer -c user.email=outer@example.invalid \
+            commit -q --allow-empty -m "Outer repository"
+          git -C "$outer" remote add origin https://github.com/example/outer.git
+          {
+            echo "TMPDIR=$outer/tmp"
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=example.outer"
+            echo "GIT_CONFIG_VALUE_0=1"
+          } >> "$GITHUB_ENV"
+
       # always(), like the legs below: the PHP setup now runs first, and a failed
       # composer install must not hide which shell tests pass.
       - name: Shell tests

@@ -26,7 +26,7 @@ Located in `.github/workflows/`, these are called by other skill repos via `uses
 - **`dependency-audit.yml`** -- Composer audit, SAST, dependency review.
 - **`npm-pack-smoke.yml`** -- Verifies the npm tarball ships the right files.
 - **`ci-python.yml`** -- Reusable Python lint/test pipeline.
-- **`tests.yml`** -- Runs a skill repo's own suite under `tests/` and `skills/*/scripts/tests/`: shell, Python, and PHP (PHP toolchain and `composer install` only when the PHP glob matches). Reports whether a repo shipping scripts (`skills/*/scripts/`, a root `scripts/`, `skills/*/checker/`) ran any test at all; fatal only when the caller sets `require_tests`.
+- **`tests.yml`** -- Runs a skill repo's own suite under `tests/` and `skills/*/scripts/tests/`: shell, Python, and PHP (PHP toolchain and `composer install` only when the PHP glob matches). Reports whether a repo shipping scripts (`skills/*/scripts/`, a root `scripts/`, `skills/*/checker/`) ran any test at all; fatal only when the caller sets `require_tests`. The three legs run with `TMPDIR` inside a scratch repository that has an `origin`, and with one `GIT_CONFIG_COUNT` entry, so a test that expects no repository around its temporary directory, or no inherited `GIT_CONFIG_COUNT`, fails in CI.
 
 The jobs of `tests.yml`, `validate.yml` and `eval-validate.yml` skip on a push by `github-merge-queue[bot]`, because the `merge_group` run tested the same commit. In a repository with a merge queue, a caller that runs on `push` therefore needs `merge_group` as well; every other push runs the jobs.
 
