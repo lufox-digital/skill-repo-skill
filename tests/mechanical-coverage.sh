@@ -22,6 +22,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VALIDATOR="$(cd "$HERE/.." && pwd)/skills/skill-repo/scripts/validate-skill.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The validator starts an installed `claude`. This stub accepts every plugin, so
+# the verdicts do not depend on what the machine has.
+mkdir -p "$WORK/_claude"
+printf '%s\n' '#!/bin/sh' "echo '{\"success\": true, \"manifest\": {\"errors\": [], \"warnings\": []}, \"contents\": []}'" > "$WORK/_claude/claude"
+chmod +x "$WORK/_claude/claude"
+export PATH="$WORK/_claude:$PATH"
 
 fail=0
 check() { # check <name> <expected> <actual>

@@ -20,6 +20,12 @@ PARITY="$REPO_ROOT/skills/skill-repo/scripts/check-version-parity.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# The validator starts an installed `claude`. This stub accepts every plugin, so
+# the verdicts do not depend on what the machine has.
+mkdir -p "$TMP/_claude"
+printf '%s\n' '#!/bin/sh' "echo '{\"success\": true, \"manifest\": {\"errors\": [], \"warnings\": []}, \"contents\": []}'" > "$TMP/_claude/claude"
+chmod +x "$TMP/_claude/claude"
+export PATH="$TMP/_claude:$PATH"
 
 PASS=0
 FAIL=0

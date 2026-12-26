@@ -92,6 +92,7 @@ The `release.yml` workflow triggers on `v*` tags, validates that the tag matches
 
 - Checks out the calling repo and sparse-checks out validation tools from this repo
 - Runs `validate-skill.sh` (structure, frontmatter, licensing, metadata consistency)
+- Runs `claude plugin validate --strict` when a pull request changes `.claude-plugin/plugin.json` or `hooks/hooks.json`
 - Markdown lint (provides default config if repo has none)
 - YAML lint (provides default config if repo has none)
 - Validates `plugin.json` version format

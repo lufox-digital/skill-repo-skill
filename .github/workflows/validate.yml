@@ -45,6 +45,9 @@ jobs:
           # No step talks to the remote (git ls-files is local); the token in
           # .git/config would only be exposed to later steps.
           persist-credentials: false
+          # The base of a pull request is the first parent of the checked-out
+          # merge commit; "Claude plugin validation" compares with it.
+          fetch-depth: 2
 
       - name: Checkout validation tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +109,26 @@ jobs:
       # shared metadata. No-op in repos that have not adopted it yet.
       - name: Check Claude manifest is in sync with plugin.json
         run: bash .skill-repo-tools/skills/skill-repo/scripts/sync-plugin-manifest.sh --check
+
+      # Claude Code loads nothing of a plugin that holds a value it rejects, such
+      # as an unknown onFailure of a hook, and only its own validator knows all
+      # values. The newest release checks, because users run that one. It runs
+      # only for a pull request that changes one of the two files: a stricter
+      # release then cannot turn the other pull requests of the fleet red.
+      - name: Claude plugin validation
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json hooks/hooks.json; then
+            echo "Plugin manifest and hooks are unchanged, skipping"
+            exit 0
+          fi
+          CLAUDE_DIR="$RUNNER_TEMP/claude-code"
+          npm install --prefix "$CLAUDE_DIR" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@latest
+          # Links the binary for this platform. npm 12 skips install scripts by
+          # default, so this one is started by hand and works with every npm.
+          node "$CLAUDE_DIR/node_modules/@anthropic-ai/claude-code/install.cjs"
+          # --strict: a hook entry that Claude Code ignores is only a warning.
+          "$CLAUDE_DIR/node_modules/.bin/claude" plugin validate --strict .
 
       - name: Markdown lint defaults
         run: |

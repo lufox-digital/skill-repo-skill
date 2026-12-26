@@ -2012,6 +2012,58 @@ else
     success "no top-level bin/ directory"
 fi
 
+# --- Claude Code's own validator ---
+# Claude Code refuses to load a plugin over values that this script does not
+# know. Its validator reads the same schema, so it runs when the program is
+# installed. In CI, validate.yml runs it for a pull request that changes the
+# manifest or the hooks. Output without a report (an older release without
+# --json, a crash) is a warning, because it says nothing about the plugin.
+if [[ -f "$PLUGIN_FILE" ]] && command -v claude &>/dev/null; then
+    CLAUDE_REPORT=$(python3 -I - "$REPO_DIR" <<'PYEOF' 2>&1 || true
+import json
+import subprocess
+import sys
+
+try:
+    run = subprocess.run(
+        ["claude", "plugin", "validate", "--json", sys.argv[1]],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=60)
+    report = json.loads(run.stdout)
+    passed = report["success"]
+    errors, warnings = (
+        [
+            " ".join(f"{part['file']}: {e['path']}: {e['message']}".split())
+            for part in [report["manifest"], *report["contents"]]
+            for e in part[level]
+        ]
+        for level in ("errors", "warnings")
+    )
+except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError) as exc:
+    print(f"WARNING:claude plugin validate gave no report ({type(exc).__name__}); run it by hand")
+    sys.exit()
+if passed is not True and not errors:
+    errors = ["failed without naming an error; run it by hand"]
+# A hook entry that Claude Code ignores is only a warning there.
+for level, items in (("ERROR", errors), ("WARNING", warnings)):
+    for item in items:
+        print(f"{level}:claude plugin validate: {item}")
+if not errors and not warnings:
+    print("OK:claude plugin validate accepts the plugin")
+PYEOF
+)
+    while IFS= read -r line; do
+        case "$line" in
+            OK:*) success "${line#OK:}" ;;
+            WARNING:*) warning "${line#WARNING:}" ;;
+            ERROR:*) error "${line#ERROR:}" ;;
+            *) error "the claude plugin validate check produced unexpected output: $line" ;;
+        esac
+    done <<< "$CLAUDE_REPORT"
+elif [[ -f "$PLUGIN_FILE" ]]; then
+    echo "SKIPPED: claude plugin validate did not run, because claude is not installed"
+fi
+
 # --- Portable manifest checks (Agent Plugins 1.0.0) ---
 # Root ./plugin.json is the portable manifest every Agent Plugins client reads.
 # It is the source of truth for shared metadata; .claude-plugin/plugin.json is

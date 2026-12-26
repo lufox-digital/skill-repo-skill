@@ -17,7 +17,7 @@ skill-repo-skill defines the standard structure for all Lufox skill repositories
 
 Located in `.github/workflows/`, these are called by other skill repos via `uses: lufox-digital/skill-repo-skill/.github/workflows/<name>.yml@main`:
 
-- **`validate.yml`** -- Main validation pipeline. Runs structure checks, frontmatter validation, licensing, metadata consistency, markdown/YAML lint, the composer.json schema (`composer validate`), ShellCheck, Python lint (ruff check, ruff format, ty check), checkpoint schema validation, and the command allowlist of the assessment runner (`validate-checkpoints.sh` of automated-assessment-skill at `main`): a `type: command` checkpoint that the runner would refuse fails the job.
+- **`validate.yml`** -- Main validation pipeline. Runs structure checks, frontmatter validation, licensing, metadata consistency, markdown/YAML lint, the composer.json schema (`composer validate`), ShellCheck, Python lint (ruff check, ruff format, ty check), checkpoint schema validation, and the command allowlist of the assessment runner (`validate-checkpoints.sh` of automated-assessment-skill at `main`): a `type: command` checkpoint that the runner would refuse fails the job. For a pull request that changes `.claude-plugin/plugin.json` or `hooks/hooks.json`, it also runs `claude plugin validate --strict` of the newest Claude Code release.
 - **`release.yml`** -- Triggered on `v*` tags. Validates tag matches `plugin.json` version, packages each skill standalone and full plugin with checksums. Fails when a skill's `SKILL.md` references a path the archive does not carry.
 - **`pr-quality.yml`** -- PR quality gates (auto-approve coordination, etc.).
 - **`harness-verify.yml`** -- Verifies AGENTS.md / harness consistency.
