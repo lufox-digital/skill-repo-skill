@@ -22,6 +22,9 @@ VALIDATOR="$REPO_ROOT/skills/skill-repo/scripts/validate-skill.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# A Git hook exports GIT_DIR; the fixtures would then write to the caller's
+# repository, and the validator would read its origin.
+while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
 
 # yaml-disabling shim: a python3 that comes first on PATH and starts the real one with
 # -S, so no installed package is found and the stdlib fallback runs. PYTHONPATH cannot do
@@ -561,6 +564,20 @@ composer_name_case lufox_no_remote - lufox/new-skill OK \
     "repo name check skipped" "the vendor lufox is accepted without a repository name"
 composer_name_case netresearch_no_remote - netresearch/jira-skill OK \
     "repo name check skipped" "the vendor netresearch is accepted without a repository name"
+# Without GITHUB_REPOSITORY the name comes from the origin remote.
+origin_dir="$TMP/composer_name_origin"; mkdir -p "$origin_dir"
+git init -q "$origin_dir"
+for origin_url in https://github.com/lufox-digital/new-skill.git git@github.com:lufox-digital/new-skill; do
+    git -C "$origin_dir" config remote.origin.url "$origin_url"
+    for origin_name in new-skill other-skill; do
+        printf '{"name": "lufox/%s", "type": "ai-agent-skill"}\n' "$origin_name" > "$origin_dir/composer.json"
+        origin_level=OK: origin_want="name matches repo: lufox/new-skill"
+        if [[ "$origin_name" == other-skill ]]; then origin_level=ERROR: origin_want="must match repo name: expected 'lufox/new-skill'"; fi
+        origin_out="$(env -u GITHUB_REPOSITORY bash "$VALIDATOR" "$origin_dir" 2>&1 | grep -F -- "composer.json name")"
+        if [[ "$origin_out" == *"$origin_level"*"$origin_want"* ]]; then ((PASS++)); else
+            echo "  FAIL repository name from origin $origin_url: expected $origin_level $origin_want, got: $origin_out"; ((FAIL++)); fi
+    done
+done
 composer_name_case other_vendor_no_remote - acme/new-skill ERROR \
     "must match lufox/{repo-name}" "another vendor is rejected without a repository name"
 
