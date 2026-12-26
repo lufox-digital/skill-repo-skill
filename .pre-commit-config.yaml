@@ -4,7 +4,8 @@
 # Pre-commit hooks — embodies the CI/Hook Parity Principle for this repo.
 #
 # Every hook below ALSO runs in CI; CI is the authoritative backstop. Local
-# hooks are pinned by `rev:` and Renovate bumps them automatically. There is
+# hooks are pinned by `rev:` and Renovate bumps them, except the hooks of
+# skill-repo-skill, which load their check scripts from its main. There is
 # a small drift window between a Renovate bump in CI and the local config
 # catching up; this is the standard pre-commit pattern.
 #
