@@ -67,7 +67,7 @@ BODY="${BODY//\/usr\/local\/bin\/shellcheck/$WORK/bin/shellcheck}"
 mkdir -p "$WORK/bin" "$WORK/release/shellcheck-v9.9.9" "$WORK/repo"
 cat > "$WORK/release/shellcheck-v9.9.9/shellcheck" << 'STUB'
 #!/usr/bin/env bash
-[[ "$1" != --version ]] || { echo "version: 9.9.9"; exit 0; }
+[[ "$1" != --version ]] || { echo "version: 9.9.9 token: ${GH_TOKEN:-none}"; exit 0; }
 ! grep -q REFUSED "${@: -1}"
 STUB
 chmod +x "$WORK/release/shellcheck-v9.9.9/shellcheck"
@@ -109,6 +109,8 @@ run_step() { # MODE DIGEST — exit status of the step in $WORK/repo, output in 
 echo 'echo hello' > "$WORK/repo/good.sh"
 check "the newest release is taken and a good script passes" "0 yes" \
     "$(run_step ok "$GOOD") $(grep -q 'version: 9.9.9' "$WORK/out" && echo yes || echo no)"
+check "the downloaded program does not get the job token" yes \
+    "$(grep -q 'token: none' "$WORK/out" && echo yes || echo no)"
 check "a file that differs from the digest stops the step before it runs" "1 no" \
     "$(run_step ok "sha256:$(printf '0%.0s' {1..64})") $(grep -q 'version:' "$WORK/out" && echo yes || echo no)"
 check "a release without a digest is not used" "1 no" \

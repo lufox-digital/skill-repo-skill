@@ -316,6 +316,8 @@ jobs:
           echo "${DIGEST#sha256:}  /tmp/shellcheck.tar.xz" | sha256sum -c
           tar -xJf /tmp/shellcheck.tar.xz -C /tmp "shellcheck-${VERSION}/shellcheck"
           sudo install -m 0755 "/tmp/shellcheck-${VERSION}/shellcheck" /usr/local/bin/shellcheck
+          # The downloaded program needs no token.
+          unset GH_TOKEN
           shellcheck --version
           FAILED=0
           while IFS= read -r script; do
