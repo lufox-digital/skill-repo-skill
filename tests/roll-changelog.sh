@@ -461,7 +461,7 @@ check "seed: wrapped file is seeded and rolled" 0 \
 check "seed: no line wider than the file's widest" 32 \
     "$(awk '{ if (length > m) m = length } END { print m }' "$f")"
 check "seed: the wrapped promise reads back as the whole sentence" yes \
-    "$(awk '/^## \[1\.0\.0\]/ { on = 1; next } on && /^## / { exit } on' "$f" | tr -s ' \n' ' ' | grep -qF -- "- $LONG" && echo yes || echo no)"
+    "$(grep -qF -- "- $LONG" < <(awk '/^## \[1\.0\.0\]/ { on = 1; next } on && /^## / { exit } on' "$f" | tr -s ' \n' ' ') && echo yes || echo no)"
 printf '# C\n\n## [Unreleased]\n\n### Changed\n\n- First stable release. From 1.0.0 on, an incompatible\n  change to what this plugin exposes ships only in a new\n  major version.\n\n## [0.3.0] - 2026-01-01\n\n- b\n' > "$f"
 check "seed: a wrapped promise already present is recognized" 0 \
     "$(roll "$f" 1.0.0 --date 2026-09-29 --seed-entry "$LONG")"
@@ -546,7 +546,7 @@ check "fragments: the run reports what it collected" yes \
 check "fragments: headings in Keep a Changelog order" "### Added|### Fixed" \
     "$(section "$f" '^## \\[1\\.1\\.0\\]' | grep '^### ' | paste -sd'|')"
 check "fragments: multi-line fragment kept verbatim" yes \
-    "$(section "$f" '^## \\[1\\.1\\.0\\]' | grep -qx '  continued' && echo yes || echo no)"
+    "$(grep -qx '  continued' < <(section "$f" '^## \\[1\\.1\\.0\\]') && echo yes || echo no)"
 check "fragments: a fresh empty Unreleased remains" empty \
     "$(roll "$f" --check-unreleased > /dev/null; cat "$WORK/out.txt")"
 check "fragments: README.md is not collected (stays, and its text is not in the CHANGELOG)" "yes no" \

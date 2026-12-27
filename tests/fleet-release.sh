@@ -249,7 +249,7 @@ for phase in bump finish; do
     check "$phase: the first run's three logs survive with their content" "3 first run" \
         "$(grep -l 'first run' "$RD/$phase".*/*.log | wc -l | tr -d ' ') $(grep -h 'first run' "$RD/$phase".*/c.log)"
     check "$phase: a rotated directory is named <phase>.<UTC stamp>" yes \
-        "$(find "$RD" -maxdepth 1 -type d -name "$phase.*" | grep -qE "/$phase\.[0-9]{8}T[0-9]{6}Z(\.[A-Za-z0-9]{4})?$" && echo yes || echo no)"
+        "$(grep -qE "/$phase\.[0-9]{8}T[0-9]{6}Z(\.[A-Za-z0-9]{4})?$" < <(find "$RD" -maxdepth 1 -type d -name "$phase.*") && echo yes || echo no)"
     check "$phase: the re-run says where the old logs went" yes \
         "$(grep -q "previous run's logs moved to $RD/$phase\." <<< "$out" && echo yes || echo no)"
 done
@@ -589,7 +589,7 @@ check "bump: a pushed branch without a PR is checked before the PR exists" "yes 
 check "bump: a pushed branch without a PR goes on when nothing changed (control)" yes \
     "$(grep -q '^reached:pr' <<< "$(SH_PUSHED=1 bump_after "$(git -C "$SH" rev-parse HEAD)")" && echo yes || echo no)"
 check "bump: an open bump PR is checked and disarmed" "reached:disarm yes" \
-    "$(sh_out=$(SH_PUSHED=1 SH_OPEN=1 bump_after "$SH_HEAD"); grep '^reached:' <<< "$sh_out" | paste -sd ' ' -) $(tail -1 <<< "$(SH_PUSHED=1 SH_OPEN=1 bump_after "$SH_HEAD")" | grep -q '^FAIL demo: the default branch has changes.*close the bump PR' && echo yes || echo no)"
+    "$(sh_out=$(SH_PUSHED=1 SH_OPEN=1 bump_after "$SH_HEAD"); grep '^reached:' <<< "$sh_out" | paste -sd ' ' -) $(grep -q '^FAIL demo: the default branch has changes.*close the bump PR' < <(tail -1 <<< "$(SH_PUSHED=1 SH_OPEN=1 bump_after "$SH_HEAD")") && echo yes || echo no)"
 check "bump: an open bump PR stays when nothing changed (control)" yes \
     "$(grep -q '^OK demo v1.0.1 PR already open' <<< "$(SH_PUSHED=1 SH_OPEN=1 bump_after "$(git -C "$SH" rev-parse HEAD)")" && echo yes || echo no)"
 check "bump: a surveyed commit that is gone stops it" yes \
@@ -1039,8 +1039,8 @@ mk_commit_repo "$WORK/commit-trailers-retry" "$REFORMAT_HOOK"
 FR_COMMIT_TRAILERS='Assisted-by: some-agent:some-model' \
     fr_commit_allowlisted demo "$WORK/commit-trailers-retry" 1.1.0 > /dev/null 2>&1
 check "trailers: survive the reformatting-hook retry" yes \
-    "$(git -C "$WORK/commit-trailers-retry" log -1 --format=%B \
-        | grep -qx 'Assisted-by: some-agent:some-model' && echo yes || echo no)"
+    "$(grep -qx 'Assisted-by: some-agent:some-model' \
+        < <(git -C "$WORK/commit-trailers-retry" log -1 --format=%B) && echo yes || echo no)"
 # Unset: the opt-out stays exactly as before.
 mk_commit_repo "$WORK/commit-no-trailers" '#!/bin/sh
 exit 0'
@@ -1886,7 +1886,7 @@ printf 'repo-one repo-two  # two on a line\nrepo-three\n' > "$WORK/repos-spaced.
 check "repos: a repos file may hold several names on a line" "repo-one repo-two repo-three" \
     "$(fr_repos_from "" "$WORK/repos-spaced.txt" /dev/null | paste -sd ' ' -)"
 check "fleet-exclude-github.txt names coding_agent_cli_toolset" yes \
-    "$(fr_list_names "$SCRIPTS/fleet-exclude-github.txt" | grep -qx coding_agent_cli_toolset && echo yes || echo no)"
+    "$(grep -qx coding_agent_cli_toolset < <(fr_list_names "$SCRIPTS/fleet-exclude-github.txt") && echo yes || echo no)"
 
 # --- preflight: survey and bump run roll-changelog.py through uv (retro-skill#201)
 # Without uv the survey classified every CHANGELOG as "unknown" without a word,

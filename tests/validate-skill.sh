@@ -952,12 +952,12 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 # shellcheck disable=SC2016
 printf '# R\n\nuv run ${CLAUDE_SKILL_DIR}/scripts/x.py\n' > "$nested_dir/skills/d/references/topic/r.md"
 # The location and the uv diagnostic must sit on one ERROR line.
-if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -qF 'starts uv in the session' < <(grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3'); then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a references/ subdirectory warns"; ((FAIL++)); fi
 # A reference that is a symlink to a regular file is read too.
 mv "$nested_dir/skills/d/references/topic/r.md" "$nested_dir/extra.md"
 ln -s ../../../../extra.md "$nested_dir/skills/d/references/topic/r.md"
-if grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -qF 'starts uv in the session' < <(grep -F 'ERROR:' <<<"$(run_validator fallback "$nested_dir")" | grep -F 'references/topic/r.md:3'); then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run in a symlinked reference warns"; ((FAIL++)); fi
 rm -rf "$nested_dir"
 # A script outside scripts/ (core/) and a runbook in workflows/ count too.
@@ -969,7 +969,7 @@ printf -- '---\nname: d\ndescription: "Use when exercising the Python floor chec
 # shellcheck disable=SC2016
 printf '# W\n\nuv run ${CLAUDE_SKILL_DIR}/core/search.py query\nuv run tests/fixture.py\n' > "$other_dir/skills/d/workflows/w.md"
 other_out="$(run_validator fallback "$other_dir")"
-if grep -F 'ERROR:' <<<"$other_out" | grep -F 'workflows/w.md:3' | grep -qF 'starts uv in the session'; then ((PASS++)); else
+if grep -qF 'starts uv in the session' < <(grep -F 'ERROR:' <<<"$other_out" | grep -F 'workflows/w.md:3'); then ((PASS++)); else
     echo "  FAIL [python-floor] a uv run of a core/ script in workflows/ warns"; ((FAIL++)); fi
 if ! grep -qF 'workflows/w.md:4' <<<"$other_out"; then ((PASS++)); else
     echo "  FAIL [python-floor] a .py under tests/ is not a shipped script"; ((FAIL++)); fi
@@ -1033,7 +1033,7 @@ mkdir -p "$other_dir/bin"
 printf '#!/bin/sh\n[ "$2" = - ] && exit 1\nexec "%s" "$@"\n' "$(command -v python3)" > "$other_dir/bin/python3"
 chmod 755 "$other_dir/bin/python3"
 broken_out="$(FAKE_BIN="$other_dir/bin" run_validator fallback "$other_dir")"
-if grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish' | grep -qx 2; then ((PASS++)); else
+if grep -qx 2 < <(grep -F 'ERROR:' <<<"$broken_out" | grep -cF 'did not finish'); then ((PASS++)); else
     echo "  FAIL [python-floor] a scan that breaks off is an error for the skill and the repository"; ((FAIL++)); fi
 rm -r "${other_dir:?}/bin"
 # So is a hooks.json that is no JSON, or JSON of another shape.
@@ -1530,13 +1530,13 @@ for want in 'hooks/hooks.json:2: python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pre_bash_
 done
 # The fixture's commands are unquoted, so the quoting check names this file too.
 # Its uv call lacks --directory, so the uv directory check names it as well.
-if grep -F 'hooks/floored_hook.py' <<<"$hk_out" | grep -vF 'put the placeholder' | grep -qvF 'keep uv'; then
+if grep -qvF 'keep uv' < <(grep -F 'hooks/floored_hook.py' <<<"$hk_out" | grep -vF 'put the placeholder'); then
     echo "  FAIL [python-floor] a non-executable hook script with the floor got a warning"; ((FAIL++)); else ((PASS++)); fi
 if grep -qF 'scripts/maint.py: no requires-python' <<<"$hk_out"; then
     echo "  FAIL [python-floor] a root script hooks.json does not name was checked"; ((FAIL++)); else ((PASS++)); fi
 # hooks.json has its own rule (VENV); its uv run of a shipped hook script must
 # not get the agent-call warning as well.
-if grep -F 'hooks/hooks.json' <<<"$hk_out" | grep -qF 'starts uv in the session'; then
+if grep -qF 'starts uv in the session' < <(grep -F 'hooks/hooks.json' <<<"$hk_out"); then
     echo "  FAIL [agent-uv] hooks.json got the agent-call warning; it has its own rule"; ((FAIL++)); else ((PASS++)); fi
 
 # Root SKILL.md layout, as in pagerangers-skill: repo/scripts is the skill's
@@ -1555,7 +1555,7 @@ if [[ "$(grep -cF 'scripts/detect_credentials.py: no requires-python' <<<"$rs_ou
 if grep -qF 'scripts/helper.py' <<<"$rs_out"; then
     echo "  FAIL [python-floor] root SKILL.md: a 100644 module hooks.json does not name was checked"; ((FAIL++)); else ((PASS++)); fi
 # The Python floor is an error, not a warning: read the severity, not the wording.
-if grep -F 'scripts/detect_credentials.py: no requires-python' <<<"$rs_out" | grep -qF 'ERROR:'; then ((PASS++)); else
+if grep -qF 'ERROR:' < <(grep -F 'scripts/detect_credentials.py: no requires-python' <<<"$rs_out"); then ((PASS++)); else
     echo "  FAIL [python-floor] a script without the floor is reported as an ERROR"; ((FAIL++)); fi
 
 echo "== Hook commands quote their path placeholders =="
@@ -1581,11 +1581,11 @@ for want in 'hooks/hooks.json: uv run ${CLAUDE_PLUGIN_ROOT}/skills/github-releas
             'hooks/hooks.json: bash ${CLAUDE_PROJECT_DIR}/.claude/hooks/check.sh - put the placeholder' \
             "hooks/hooks.json: sh -c 'uv run \${CLAUDE_PLUGIN_ROOT}/nested.py' - put the placeholder" \
             "hooks/hooks.json: uv run '\${CLAUDE_PLUGIN_ROOT}/single.py' - put the placeholder"; do
-    if grep -F -- "$want" <<<"$q_out" | grep -qF 'WARNING:'; then ((PASS++)); else
+    if grep -qF 'WARNING:' < <(grep -F -- "$want" <<<"$q_out"); then ((PASS++)); else
         echo "  FAIL [hook-quote] expected a WARNING '$want'"; ((FAIL++)); fi
 done
 for quiet in quoted.py format.js exec.py; do
-    if grep -F 'put the placeholder' <<<"$q_out" | grep -qF -- "$quiet"; then
+    if grep -qF -- "$quiet" < <(grep -F 'put the placeholder' <<<"$q_out"); then
         echo "  FAIL [hook-quote] $quiet is quoted or exec form and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
 
@@ -1638,11 +1638,11 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [' \
 v_out="$(cd "$v_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$v_dir"
 for want in v_plain.py v_find.py v_noenv.py v_exec.py v_global.py v_wrongdir.py v_argdir.py v_second.py v_sheb.py v_mix.py v_updir.py v_pathuv.py v_projuv.py v_qvar.py v_pypath.py v_pyredir.py v_pyfind.py; do
-    if grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want" | grep -qF 'ERROR:'; then ((PASS++)); else
+    if grep -qF 'ERROR:' < <(grep -F 'keep uv' <<<"$v_out" | grep -F -- "$want"); then ((PASS++)); else
         echo "  FAIL [hook-uv-dir] expected an ERROR for $want"; ((FAIL++)); fi
 done
 for quiet in q_hint.py q_guard.py q_gate.py q_shell.sh q_exec.py q_sub.py q_sheb.py q_pathuv.py q_qvar.py q_pyhint.py q_pyguard.py q_pygate.py q_pybare.py; do
-    if grep -F 'keep uv' <<<"$v_out" | grep -qF -- "$quiet"; then
+    if grep -qF -- "$quiet" < <(grep -F 'keep uv' <<<"$v_out"); then
         echo "  FAIL [hook-uv-dir] $quiet keeps uv out of the project and must stay quiet"; ((FAIL++)); else ((PASS++)); fi
 done
 
@@ -1663,7 +1663,7 @@ printf '%s\n' '{"hooks": {"PreToolUse": [{"matcher": "REPL", "hooks": [' \
 f_out="$(cd "$f_dir" && PATH="$SHIM:$PATH" bash "$VALIDATOR" . 2>&1)"
 rm -rf "$f_dir"
 for want in 'PreToolUse has "onFailure": "allow"' 'PreToolUse has "onFailure": null'; do
-    if grep -F -- "$want" <<<"$f_out" | grep -qF 'ERROR:'; then ((PASS++)); else
+    if grep -qF 'ERROR:' < <(grep -F -- "$want" <<<"$f_out"); then ((PASS++)); else
         echo "  FAIL [hook-on-failure] expected an ERROR '$want'"; ((FAIL++)); fi
 done
 if [[ "$(grep -cF 'has "onFailure"' <<<"$f_out")" -eq 2 ]]; then ((PASS++)); else
@@ -1735,7 +1735,7 @@ s_out="$(cd "$s_dir" && PATH="$SHIM:$PATH" timeout 60 bash "$VALIDATOR" . 2>&1)"
 rm -rf "$s_dir"
 if [[ $s_rc -eq 124 ]]; then
     echo "  FAIL [hook-special] the validator stalled on a FIFO hook target"; ((FAIL++))
-elif grep -F 'keep uv' <<<"$s_out" | grep -F -- s_after.py | grep -qF 'ERROR:'; then ((PASS++)); else
+elif grep -qF 'ERROR:' < <(grep -F 'keep uv' <<<"$s_out" | grep -F -- s_after.py); then ((PASS++)); else
     echo "  FAIL [hook-special] the scan stopped at a FIFO or overlong hook target: no ERROR for s_after.py"; ((FAIL++)); fi
 
 echo "== Organisation reusables are called at @main =="
@@ -1972,9 +1972,9 @@ copy_repo() {
 copy_verdict() {
     local want="$1" label="$2" repo="$3" reason="${4:-}" out got=mixed call=no named=no bad=no
     out="$(bash "$VALIDATOR" "$repo" 2>&1)"
-    if grep -F "$ERROR_LEVEL:" <<<"$out" | grep -qF "$CP_ERROR"; then call=yes; fi
+    if grep -qF "$CP_ERROR" < <(grep -F "$ERROR_LEVEL:" <<<"$out"); then call=yes; fi
     if grep -qF 'EXEMPT:' <<<"$out"; then named=yes; fi
-    if grep -F "$ERROR_LEVEL:" <<<"$out" | grep -F 'third-party-copies.json:' | grep -qF -- "$reason"; then bad=yes; fi
+    if grep -qF -- "$reason" < <(grep -F "$ERROR_LEVEL:" <<<"$out" | grep -F 'third-party-copies.json:'); then bad=yes; fi
     case "$call$named$bad" in
         noyesno) got=exempt ;;
         yesnono) got=error ;;
