@@ -3,6 +3,8 @@
 
 # Release Discipline
 
+> `${CLAUDE_SKILL_DIR}` is a placeholder in this file: Claude Code replaces it only in `SKILL.md`, and the shell does not set it. Before you run a command or open a path from this file, replace it with the absolute path of the directory that holds this skill's `SKILL.md`. Claude Code prints that path as "Base directory for this skill" when the skill loads.
+
 ## Contents
 
 - Fleet sweeps: use the shipped driver, do not hand-write a new one
@@ -121,11 +123,51 @@ then run `finish`:
   by its own rules whether `finish` runs at all.
 - With neither, `finish` merges without a review.
 
-The switch acts only when `bump` opens a PR. A PR that an earlier `bump`
+For the review of a bump itself, run:
+
+```bash
+PY=$(env -u VIRTUAL_ENV -u CONDA_PREFIX uv python find --system --directory "${CLAUDE_SKILL_DIR}" ">=3.11") && env -u VIRTUAL_ENV -u CONDA_PREFIX uv run --python "$PY" "${CLAUDE_SKILL_DIR}/scripts/review-bump-pr.py" \
+    --host github --repo OWNER/REPO --checkout DIR NUMBER X.Y.Z
+```
+
+`DIR` is a full checkout or bare clone of that repository, not a shallow or partial
+one. The script needs git 2.41 or later, `jq`, and a logged-in `gh`. For GitLab, write
+`--host gitlab`: then it needs a logged-in `glab`, and `GITLAB_HOST` names the
+instance. It repeats the bump on the commit the PR started from, in a temporary
+repository, and compares all files with the head of the PR:
+
+- **Exit 0:** the files hold what `bump-version.sh` and `roll-changelog.py` write, and
+  nothing else. The script prints the head SHA and the new changelog section, or
+  `CHANGELOG.md does not change.` Read the section. If it is wrong, or if a `WARNING`
+  line asks for a manual change, do not post: review the PR by hand. Otherwise run the
+  same command with `--post SHA` and that SHA: it writes the comment. When the head is
+  another one by then, or the target branch changes during this run, it writes nothing
+  and exits 2. A target branch that changed between the two runs is compared again, and
+  the comment names the new one.
+- **Exit 1:** the files differ, and the script prints how. Review such a PR by hand. It
+  can still be right: a seeded entry (a `STABILIZE` row) and an edited changelog differ
+  too. A missing release section in `CHANGELOG.md` means that the roll was forgotten.
+- **Exit 2:** there is no result, and the `ERROR` or `error:` line names the reason.
+  Exit 2 is never a pass: remove the reason and run the command again, or review the PR
+  by hand. After an error with `--post`, first look whether the comment is on the PR
+  already. A PR that is not open and a changelog that `roll-changelog.py` refuses have
+  no result.
+
+The comment covers the files of the bump. It does not cover the changes that the
+release ships, or a file that one commit of the branch adds and a later one removes.
+Do not write a helper that reads the diff from the forge: right after a PR or MR is
+created, the forge can answer without a diff. On 2026-12-28 GitLab did, and such a
+helper posted "No findings" on a merge request that it had not read.
+
+`FR_AUTO_MERGE` acts only when `bump` opens a PR. A PR that an earlier `bump`
 already armed stays armed when `bump` runs again with `FR_AUTO_MERGE=0`;
 disarm it with `gh pr merge --disable-auto <number> --repo <org>/<repo>`.
 
-**Budget the API before a sweep: the survey costs ~10 calls per repo, and
+**Budget the time and the API before a sweep.** The survey of 39 GitHub
+repositories took 11 minutes on 2026-12-28, longer than the default limit of many
+shell tools: run it in the background or raise that limit.
+
+**The survey costs ~10 calls per repo, and
 each GitHub quota pool (REST 5,000/h, GraphQL 5,000 points/h — separate
 pools) is shared across every tool, watcher and agent in the session.** A
 40-repo survey plus check-watchers plus a merge-gate poll can exhaust them

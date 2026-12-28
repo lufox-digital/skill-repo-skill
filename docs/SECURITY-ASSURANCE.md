@@ -14,11 +14,12 @@ This document states what a user can expect from this repository in terms of sec
 | Check scripts | `validate-skill.sh`, `validate-evals.sh`, `check-version-parity.sh` in `skills/skill-repo/scripts/` | On the user's machine, in consumers' CI, and as pre-commit hooks declared in `.pre-commit-hooks.yaml` (there started by `scripts/run-hook.sh` in their version on `main`) |
 | Release scripts | `bump-version.sh`, `sync-plugin-manifest.sh`, `roll-changelog.py`, `migrate-licensing.sh` | On the user's machine, in the repository they are pointed at |
 | Fleet release driver | `fleet-release-github.sh`, `fleet-release-common.sh`, `fleet-exclude-github.txt` | On a maintainer's machine, against GitHub repositories, with the maintainer's `gh` login and git credentials |
+| Bump review | `review-bump-pr.py` | On a maintainer's machine, against one pull or merge request, with the maintainer's git credentials and `gh` or `glab` login. It fetches objects into the given checkout and changes nothing else there. It works in a temporary repository that takes no git settings, attributes or hooks from the user or the checkout; it writes to the forge only when `--post` asks for the comment |
 | Reusable workflows | `.github/workflows/{validate,tests,eval-validate,harness-verify,validate-agents,dependency-audit,ci-python,npm-pack-smoke,pr-quality,release}.yml` | In the CI of each calling repository, with the permissions that caller grants |
 | Release artefacts | archives, `SHA256SUMS.txt` and its Sigstore bundle, built by `.github/workflows/release.yml` | Downloaded by users from GitHub releases |
 | Maintainer tooling | `scripts/`, `.github/workflows/ab-evals-*.yml`, `tests/` | In this repository's CI and on maintainers' machines |
 
-The scripts have no network listener and store no credentials. Two of them talk to GitHub: the fleet driver, which uses the operator's existing `gh` login, and `scripts/run-hook.sh`, which loads a check script over HTTPS without credentials.
+The scripts have no network listener and store no credentials. Three of them talk to GitHub or GitLab: the fleet driver, which uses the operator's existing `gh` login, `review-bump-pr.py`, which uses the existing `gh` or `glab` login, and `scripts/run-hook.sh`, which loads a check script over HTTPS without credentials.
 
 ## Security requirements
 

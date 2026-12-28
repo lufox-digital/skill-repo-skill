@@ -95,6 +95,7 @@ jobs:
 - `skills/skill-repo/scripts/bump-version.sh` / `check-version-parity.sh` / `sync-plugin-manifest.sh` -- Single-repo version surfaces: bump, parity check, manifest projection.
 - `skills/skill-repo/scripts/roll-changelog.py` -- Shape-aware CHANGELOG rollover (all six fleet heading shapes, fence-aware, fails on a no-op roll).
 - `skills/skill-repo/scripts/fleet-release-github.sh` -- Fleet release driver for the public GitHub org; shared host-neutral engine in `fleet-release-common.sh` (private-host fleets vendor the engine and ship their own driver in their own infrastructure), the fleet is discovered from the org at survey time, with exceptions in `fleet-exclude-github.txt`. Flow and guarantees: `skills/skill-repo/references/release-discipline.md`.
+- `skills/skill-repo/scripts/review-bump-pr.py` -- Repeats a bump on the commit it started from and compares all files with the head of the PR or MR. On request it posts the result as a comment with the head SHA.
 
 ### Templates
 
