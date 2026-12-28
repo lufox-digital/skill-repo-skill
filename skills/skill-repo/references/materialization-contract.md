@@ -63,8 +63,8 @@ If unresolvable: do NOT patch local cache. Either ask user or refuse.
 
 For each skill-update target, select working directory in this order:
 
-1. **Existing worktree:** `~/p/<repo-name>/main/` exists AND is a clean git worktree → use it. `<repo-name>` is the full GitHub repo name (e.g. `skill-repo-skill`, not `skill-repo`).
-2. **Existing flat checkout:** `~/p/<repo-name>/` exists AND is a clean flat git checkout on `main` → use it.
+1. **Existing bare layout:** `~/p/<repo-name>/.bare/` exists → fetch with `git -C ~/p/<repo-name>/.bare fetch origin '+refs/heads/*:refs/remotes/origin/*'` (a plain `git clone --bare` has no fetch refspec, so a bare `fetch` creates no `origin/main`), then create a fresh worktree from the default branch: `git -C ~/p/<repo-name>/.bare worktree add ../<branch-with-dashes> -b <branch> origin/main`. `main/` in this layout is for reading only: never edit or commit there. `<repo-name>` is the full GitHub repo name (e.g. `skill-repo-skill`, not `skill-repo`).
+2. **Existing flat checkout:** `~/p/<repo-name>/` exists AND is a clean flat git checkout → fetch, then create a new branch from `origin/main`. Never commit on `main`.
 3. **Fresh clone:** Otherwise clone into `/tmp/retro-workspace/<repo-name>/`.
 
 Dirty checkouts: do NOT use. Fall back to /tmp. Always tell the user why.

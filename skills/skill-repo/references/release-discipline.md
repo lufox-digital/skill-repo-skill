@@ -497,7 +497,7 @@ esac
 
 1. Stop. Do not run `/plugin update` or `composer update` — they may wipe your edits.
 2. `diff -r ~/.claude/skills/<name>/ ~/projects/<name>-skill/main/skills/<name>/` to see what drifted.
-3. Copy the legitimate changes into the source worktree.
+3. Copy the legitimate changes into a fresh worktree from `origin/main`, never into `main/`.
 4. Commit from the worktree; never from the cache.
 
 ## Multi-Skill-Repo Release Dry-Run
