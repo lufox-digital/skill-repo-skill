@@ -6,9 +6,9 @@
 #
 # The step is EXTRACTED from .github/workflows/validate.yml and executed, the
 # way tests/tests-workflow.sh does it for tests.yml: a copy of the step in this
-# file would pass after a revert. The cases pin the ty type check: a type error
-# in the caller's code fails the step, the same error inside the vendored
-# .skill-repo-tools checkout does not.
+# file would pass after a revert. The cases pin the newest release of ruff and
+# ty, and the ty type check: a type error in the caller's code fails the step,
+# the same error inside the vendored .skill-repo-tools checkout does not.
 #
 # WORKFLOW may point at another copy of validate.yml (for example the one on
 # origin/main) to show which assertions an older version fails.
@@ -78,6 +78,10 @@ run_step() {
 TYPE_ERROR='x: int = "not an int"'
 
 echo "Python lint step of $WORKFLOW"
+
+# 0. Linters run their newest release: no line names a version
+check "no tool of the step is pinned to a version" 0 "$(grep -cE 'uvx .*@[0-9]' "$STEP")"
+check "check, format and type check run the newest release" 3 "$(grep -cE 'uvx .*@latest' "$STEP")"
 
 # 1. A type error in the caller's own code fails the step
 mkdir -p "$WORK/caller"

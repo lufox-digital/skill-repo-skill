@@ -615,7 +615,7 @@
   },
   {
     "name": "renovate_regex_manager_verify_after_flag_change",
-    "prompt": "I added --no-build to the uvx ruff invocation in .github/workflows/validate.yml. The renovate.json customManager pins that version. Anything to do?",
+    "prompt": "I added --no-build to the uvx copier@9.4.1 invocation in .github/workflows/sync.yml. The renovate.json customManager tracks that version. Anything to do?",
     "assertions": [
       {
         "type": "content",
