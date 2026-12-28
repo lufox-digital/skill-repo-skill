@@ -32,6 +32,10 @@ Shapes:
                         (a "## " heading without a version, such as
                         "## Prior history", only ends [Unreleased])
 
+Links: a new link to this repository on GitHub takes the owner from the origin
+remote, so a section does not copy a former owner from the one before. Links
+that are already in the file stay as they are, except [Unreleased].
+
 Guards:
     * exactly one Unreleased heading outside code fences, or abort;
     * the Unreleased section must have content — rolling nothing is an error,
@@ -72,6 +76,7 @@ import datetime
 import itertools
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -85,6 +90,9 @@ FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 # starting at 1, an HTML block. Each ends a fragment's list.
 INTERRUPT_RE = re.compile(
     r"^(?:([*_-])[ \t]*(?:\1[ \t]*){2,}$|=+[ \t]*$|-+[ \t]*$|>|[*+](?:[ \t]|$)|1[.)](?:[ \t]|$)|<)"
+)
+GITHUB_REMOTE_RE = re.compile(
+    r"[@/]github\.com[:/](?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$"
 )
 # A "## " heading without a version ("## Prior history") is no release.
 VERSION_RE = re.compile(r"\d\.\d")
@@ -160,6 +168,40 @@ def scan(lines):
 def retag(old_tag: str, version: str) -> str:
     """`version` in the tag style of `old_tag`: with a leading v or without."""
     return f"v{version}" if old_tag.startswith("v") else version
+
+
+def origin_repository(path):
+    """(owner, name) of the GitHub repository that holds `path`, or None."""
+    directory = os.path.dirname(os.path.abspath(path))
+    try:
+        done = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    m = GITHUB_REMOTE_RE.search(done.stdout.strip())
+    return (m.group("owner"), m.group("name")) if m else None
+
+
+def with_current_owner(text, repository):
+    """`text` with the owner of `repository` in each link to that repository.
+
+    A link counts when it names the repository, whatever its owner: the file can
+    still hold links with a former owner, and a new section must not copy them.
+    """
+    if repository is None:
+        return text
+    owner, name = repository
+    return re.sub(
+        rf"(https://github\.com/)[^/\s]+(/{re.escape(name)}/)",
+        lambda m: f"{m.group(1)}{owner}{m.group(2)}",
+        text,
+        flags=re.IGNORECASE,
+    )
 
 
 def released_heading(version: str, sample: str, date: str) -> str:
@@ -698,13 +740,16 @@ def main() -> None:
             )
         lines = collect_fragments(lines, fragments)
     idx, end, first_released = locate_headings(lines)
+    repository = origin_repository(args.file)
 
     if first_released is None:
         # First release: no shape to copy. The [Unreleased] bracket implies
         # keep-a-changelog, so default to its bracketed-dash form.
         new_heading = f"## [{version}] - {args.date}"
     else:
-        new_heading = released_heading(version, first_released[1], args.date)
+        new_heading = with_current_owner(
+            released_heading(version, first_released[1], args.date), repository
+        )
 
     # The section to be rolled must contain content — and HTML comments are
     # not content: rolling a comment-only section would ship a visually empty
@@ -719,7 +764,9 @@ def main() -> None:
     if new_lines == lines:
         fail("the roll changed no lines — refusing to report success")
 
-    defs_note = update_link_reference_definitions(new_lines, new_heading, version)
+    defs_note = update_link_reference_definitions(
+        new_lines, new_heading, version, repository
+    )
 
     if args.dry_run:
         print(f"would insert: {new_heading}")
@@ -781,7 +828,7 @@ def styled_tag(label, v_prefixed):
     return f"v{bare}" if v_prefixed else bare
 
 
-def update_link_reference_definitions(new_lines, new_heading, version):
+def update_link_reference_definitions(new_lines, new_heading, version, repository):
     """Keep-a-changelog ref-style links: `[Unreleased]: …/compare/vOLD...HEAD`
     at the bottom, one definition per released heading. After a roll the
     Unreleased range must restart at the new tag and the new heading needs its
@@ -810,7 +857,7 @@ def update_link_reference_definitions(new_lines, new_heading, version):
         old = old_m.group(0)
         v_prefixed = old.startswith("v")
         new_tag = f"v{version}" if v_prefixed else version
-        base = stem[: old_m.start()]
+        base = with_current_owner(stem[: old_m.start()], repository)
 
         # The compare base comes from the HEADINGS, not from [Unreleased].
         # [Unreleased] can be stale — an earlier roll that skipped a definition

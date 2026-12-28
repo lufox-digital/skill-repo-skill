@@ -381,6 +381,51 @@ check "ref-style defs in an unknown shape: roll succeeds with a warning" 0 \
 check "…and the warning names the manual follow-up" yes \
     "$(grep -q 'WARNING: link-reference definitions' "$WORK/out.txt" && echo yes || echo no)"
 
+# --- the links of a new section name the current owner ------------------------
+# A changelog can hold links with a former owner of the repository. The new
+# links take the owner from the origin remote; the older ones stay as they are.
+ownercase() { # ownercase <name> <origin URL> — sets $d and $f
+    local name="$1" origin_url="$2"
+    d="$WORK/owner-$name"
+    f="$d/CHANGELOG.md"
+    mkdir -p "$d"
+    git -C "$d" init -q
+    git -C "$d" remote add origin "$origin_url"
+}
+ownerdefs() { # ownerdefs — writes a changelog with link definitions to $f
+    printf '%s\n' '## [Unreleased]' '' '- change' '' '## [1.2.0] - 2026-01-01' '' '- old' '' \
+        '[Unreleased]: https://github.com/old/y/compare/v1.2.0...HEAD' \
+        '[1.2.0]: https://github.com/old/y/compare/v1.1.0...v1.2.0' > "$f"
+}
+defs() { grep '^\[' "$f" | tr '\n' ' '; }
+n=0
+for origin in https://github.com/new/y.git https://github.com/new/Y git@github.com:new/y.git ssh://git@github.com/new/y.git; do
+    n=$((n + 1))
+    ownercase "same$n" "$origin"
+    ownerdefs
+    check "owner: rolls with origin $origin" 0 "$(roll "$f" 1.3.0 --date 2026-08-13)"
+    check "owner: …new links name it, the older one stays" \
+        "[Unreleased]: https://github.com/new/y/compare/v1.3.0...HEAD [1.3.0]: https://github.com/new/y/compare/v1.2.0...v1.3.0 [1.2.0]: https://github.com/old/y/compare/v1.1.0...v1.2.0 " \
+        "$(defs)"
+done
+# An origin that says nothing about the link leaves the owner alone.
+for origin in https://github.com/new/other.git https://git.example.org/new/y.git; do
+    n=$((n + 1))
+    ownercase "other$n" "$origin"
+    ownerdefs
+    check "owner: rolls with origin $origin" 0 "$(roll "$f" 1.3.0 --date 2026-08-13)"
+    check "owner: …new links keep the owner of the file" \
+        "[Unreleased]: https://github.com/old/y/compare/v1.3.0...HEAD [1.3.0]: https://github.com/old/y/compare/v1.2.0...v1.3.0 [1.2.0]: https://github.com/old/y/compare/v1.1.0...v1.2.0 " \
+        "$(defs)"
+done
+ownercase heading https://github.com/new/y.git
+printf '%s\n' '## [Unreleased]' '' '- change' '' \
+    '## [v2.6.0](https://github.com/old/y/releases/tag/v2.6.0) - 2026-01-01' '' '- old' > "$f"
+check "owner: linked heading rolls" 0 "$(roll "$f" 2.7.0 --date 2026-08-13)"
+check "owner: …the new heading names the origin, the older one stays" \
+    "## [v2.7.0](https://github.com/new/y/releases/tag/v2.7.0) - 2026-08-13 ## [v2.6.0](https://github.com/old/y/releases/tag/v2.6.0) - 2026-01-01 " \
+    "$(grep '^## \[v' "$f" | tr '\n' ' ')"
+
 # --- dry run writes nothing --------------------------------------------------
 f="$WORK/dry.md"
 printf '## [Unreleased]\n\n- pending\n\n## [1.0.0] - 2026-01-01\n\n- old\n' > "$f"
