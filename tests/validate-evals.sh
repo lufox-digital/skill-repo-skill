@@ -102,6 +102,44 @@ check "rejects an assertion pattern that does not compile" 1 "$?"
 check "names the uncompilable eval in the FAIL line" yes \
     "$(grep -qE 'FAIL.*broken_pattern.*(valid|ERE|regex)' <<<"$out" && echo yes || echo no)"
 
+# --- an inline group other than the leading (?i) never matches ---------------
+# grep accepts "(?is)word" and then looks for the literal text "isword". The
+# pattern compiles, so only this check can name it.
+suite "$WORK/inline-group.json" <<'EOF'
+{ "name": "inline_group", "prompt": "Anything.",
+  "assertions": [{"type": "content", "pattern": "(?is)first.{0,20}second"},
+                 {"type": "content", "pattern": "(?i)fine"}] }
+EOF
+out=$(bash "$SCRIPT" "$WORK/inline-group.json" 2>&1)
+check "an inline group without a base copy only warns" 0 "$?"
+check "and the warning names the eval" yes \
+    "$(grep -qE 'WARN.*inline_group.*inline group' <<<"$out" && echo yes || echo no)"
+EVALS_BASE_FILE="$WORK/inline-group.json" bash "$SCRIPT" "$WORK/inline-group.json" >/dev/null 2>&1
+check "an untouched inline group stays a warning" 0 "$?"
+out=$(EVALS_BASE_FILE="$WORK/padding-only.json" bash "$SCRIPT" "$WORK/inline-group.json" 2>&1)
+check "a new eval with an inline group is rejected" 1 "$?"
+check "and the FAIL line says why" yes \
+    "$(grep -qE 'FAIL.*inline_group.*inline group' <<<"$out" && echo yes || echo no)"
+
+# [^\n] is a common form, and its backslash must not hide a group behind it.
+suite "$WORK/inline-group-behind-bracket.json" <<'EOF'
+{ "name": "group_behind_bracket", "prompt": "Anything.",
+  "assertions": [{"type": "content", "pattern": "switch[^\\n]{0,30}(?:main|master)[^\\n]*x"},
+                 {"type": "content", "pattern": "(?i)fine"}] }
+EOF
+out=$(bash "$SCRIPT" "$WORK/inline-group-behind-bracket.json" 2>&1)
+check "a group between two bracket expressions is named" yes \
+    "$(grep -qE 'WARN.*group_behind_bracket.*inline group' <<<"$out" && echo yes || echo no)"
+
+suite "$WORK/no-inline-group.json" <<'EOF'
+{ "name": "no_inline_group", "prompt": "Anything.",
+  "assertions": [{"type": "content", "pattern": "(?i)foo\\(?bar"},
+                 {"type": "content", "pattern": "[[:space:](?]x"}] }
+EOF
+out=$(bash "$SCRIPT" "$WORK/no-inline-group.json" 2>&1)
+check "an escaped parenthesis and a bracket expression are no inline group" no \
+    "$(grep -q 'inline group' <<<"$out" && echo yes || echo no)"
+
 # --- a pattern that starts with a dash is a pattern, not a grep option -------
 # The validator passes patterns after `--`; without it grep reads "--apply" as
 # an option and the eval is reported as an invalid regex.

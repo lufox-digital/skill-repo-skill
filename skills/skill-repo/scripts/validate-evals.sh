@@ -206,6 +206,7 @@ pass "Valid JSON"
 # --- Run all structural checks via Python ---
 RESULT=$(python3 -I - "$EVALS_FILE" "$EVALS_BASE_FILE" <<'PYEOF'
 import json
+import re
 import subprocess
 import sys
 
@@ -233,6 +234,18 @@ def pattern_compiles(pattern):
     # grep exits 2 on a pattern it cannot parse and 1 on "no match".
     rc = _grep(["-qE", "--", _ere(pattern)], "")
     return rc is None or rc != 2
+
+
+def has_inline_group(pattern):
+    # POSIX ERE has no (?is), (?:…) or (?!…). grep accepts them and reads the
+    # characters behind "(?" literally, so "(?is)foo" compiles, matches "isfoo"
+    # and never "foo". Only the leading (?i) is stripped before grading. An
+    # escaped "(" and a bracket expression such as [(?] are no groups. One pass
+    # from the left, because a backslash inside a bracket expression is literal.
+    rest = re.sub(
+        r"\[\^?\]?(?:\[[:.=].*?[:.=]\]|[^]])*\]|\\.", "_", _ere(pattern), flags=re.S
+    )
+    return "(?" in rest
 
 
 def grader_matches(pattern, text):
@@ -473,6 +486,23 @@ for i, ev in enumerate(evals):
                             "— grep rejects it, so the grader scores it as never matching"
                         )
                     continue
+                if has_inline_group(pat):
+                    # An eval that is already in the base only warns: this check
+                    # must not turn CI red over a line nobody touched.
+                    message = (
+                        f"{label} ({name}): assertion[{j}] holds an inline group such as "
+                        "(?is) or (?:…). The grader is grep -qiE and knows only a leading "
+                        "(?i): (?is)foo matches isfoo and never foo. Matching ignores the "
+                        "case already; write (a|b) for (?:a|b)"
+                    )
+                    previous = (base_index or {}).get(identity(ev, i))
+                    if base_index is not None and (
+                        previous is None or previous.get("assertions") != assertions
+                    ):
+                        invalid_assertions += 1
+                        print(f"FAIL|{message}")
+                        continue
+                    print(f"WARN|{message}")
                 patterns.append((j, pat, a.get("type") == "must_not"))
 
             # Optional self-check. Without it nothing distinguishes an assertion
