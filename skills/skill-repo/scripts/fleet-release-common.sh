@@ -906,16 +906,20 @@ fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
 }
 
 fr_without_version() { # GITDIR COMMIT PATH — a version file as text without its
-    # version, so that two commits can be compared. In a SKILL.md only the version
-    # lines of the frontmatter count, a version in the body is content. Not 0:
-    # there is no such file, or a manifest is no JSON.
+    # version, so that two commits can be compared. In a SKILL.md only `version`
+    # and `metadata.version` of the frontmatter count: a version in the body or
+    # inside a long description is content. Not 0: there is no such file, or a
+    # manifest is no JSON.
     set -o pipefail
     case "$3" in
         *.json) git -C "$1" show "$2:$3" 2> /dev/null | jq -eS 'del(.version)' 2> /dev/null ;;
         *) git -C "$1" show "$2:$3" 2> /dev/null \
             | awk '
                 /^---$/ { fences++ }
-                fences == 1 && match($0, /^[[:space:]]*version:[[:space:]]*["\047]?/) {
+                fences == 1 && /^[^[:space:]]/ { meta = /^metadata:/; child = "" }
+                fences == 1 && match($0, /^[[:space:]]+/) && child == "" { child = substr($0, 1, RLENGTH) }
+                fences == 1 && (/^version:/ || (meta && index($0, child "version:") == 1)) {
+                    match($0, /^[[:space:]]*version:[[:space:]]*["\047]?/)
                     key = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
                     sub(/^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*/, "X", rest)
                     $0 = key rest
@@ -930,7 +934,9 @@ fr_bump_only_ok() { # REPO GITDIR BASE BUMP — does BUMP change only what a bum
     # release branch by somebody else and was never surveyed. A manifest can name
     # hooks and servers that run on every computer that installs the plugin.
     local repo="$1" gitdir="$2" base="$3" bump="$4" changed extra from path old new
-    if ! changed=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$base...$bump" 2> /dev/null | tr '\0' '\n') \
+    # Git writes a path with a line break in quotes and on one line, so it cannot
+    # pass as two allowed names.
+    if ! changed=$(git -C "$gitdir" -c core.quotePath=false diff --no-renames --name-only "$base...$bump" 2> /dev/null) \
         || ! from=$(git -C "$gitdir" merge-base "$base" "$bump" 2> /dev/null); then
         echo "FAIL $repo: cannot compare the bump $bump with $base"
         return 1

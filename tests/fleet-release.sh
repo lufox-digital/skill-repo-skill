@@ -678,6 +678,19 @@ check "bump content: a changed version in the body of SKILL.md is refused" "$vc_
     "$(bump_with sh -c "sed -i.bak 's/^Read the file\.$/version: 9.9.8/' skills/demo/SKILL.md && rm skills/demo/SKILL.md.bak" || true)"
 check "bump content: an unchanged version in the body passes (control)" ok "$(bump_with vc_body)"
 VC_BASE="$vc_base_save"
+vc_text() { # OLD NEW — another version in a long description, at the depth of a child
+    sed -i.bak -e "s/^name: demo$/name: demo\\
+description: |\\
+  version: $1/" "$VC/skills/demo/SKILL.md"; rm "$VC/skills/demo/SKILL.md.bak"
+}
+git -C "$VC" checkout -q --detach "$VC_BASE"; vc_text 7.0.0; git -C "$VC" commit -qam "a version in the description"; VC_BASE=$(git -C "$VC" rev-parse HEAD)
+check "bump content: a changed version in a long description is refused" "$vc_skill" "$(bump_with vc_text 7.0.1 || true)"
+check "bump content: the same version in a long description passes (control)" ok "$(bump_with vc_text 7.0.0)"
+VC_BASE="$vc_base_save"
+vc_newline=$'CHANGELOG.md\nplugin.json'
+check "bump content: a path with a line break is no version file" \
+    'FAIL demo: the bump changes more than the version files ("CHANGELOG.md\nplugin.json") — read it' \
+    "$(bump_with touch "$vc_newline" || true)"
 check "bump content: a deleted SKILL.md is refused" "$vc_skill" \
     "$(bump_with rm skills/demo/SKILL.md || true)"
 check "bump content: a new SKILL.md is refused" "FAIL demo: the bump changes more than the version in skills/other/SKILL.md — read it" \
