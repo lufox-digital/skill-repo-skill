@@ -22,7 +22,9 @@
 #   host_merge_gate REPO ID [SHA]  wait until merged; 0 merged, 1 failed/timeout.
 #                                  With SHA, the commit that the engine checked,
 #                                  it merges only while SHA is the head and
-#                                  fails when the head is another one.
+#                                  fails when the head is another one. The
+#                                  engine passes `none` when it checked no
+#                                  commit, which no open PR/MR can match.
 #                                  "Failed" means the PR/MR can no longer merge
 #                                  as it stands: closed, conflicting, or a red
 #                                  check the host REQUIRES. An unreadable poll
@@ -1474,7 +1476,9 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
         [[ "$hold_rc" -eq 0 ]] || return 1
         # The same for a change that landed after the bump. Once the PR is merged,
         # the default branch holds the bump, and only the check after the merge fits.
-        local prstate checked=""
+        # Without a check of our own no commit counts as checked: the gate then only
+        # confirms a finished merge and merges nothing.
+        local prstate checked=none
         prstate=$(host_find_release_pr "$repo" "${FR_BRANCH_PREFIX}${version}" < /dev/null | awk '{print tolower($3)}' || true)
         # The version answers only for a PR whose state cannot be read.
         if [[ -z "$prstate" ]] \
@@ -1537,6 +1541,10 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
             local drift
             if ! drift=$(git -C "$gitdir" diff --name-only "$head" "$target" 2> /dev/null); then
                 echo "FAIL $repo: surveyed head $head is unknown here (force-push?) — re-run survey"
+                return 1
+            fi
+            if ! git -C "$gitdir" merge-base --is-ancestor "$head" "$target" 2> /dev/null; then
+                echo "FAIL $repo: the surveyed head $head is not part of $default (force-push?) — re-run survey and re-plan"
                 return 1
             fi
             drift=$(grep -vE "$FR_ALLOWLIST_RE" <<< "$drift" || true)

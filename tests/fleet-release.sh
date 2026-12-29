@@ -696,7 +696,7 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
         host_display() { echo "test/$1"; }; host_origin_suffix() { :; }
         host_disarm_automerge() { echo call:disarm; }
         host_remote_tip() { git -C "$SH" rev-parse "$([[ "$mode" == no-pr-* ]] && echo refs/remotes/origin/main || echo HEAD)"; }
-        host_merge_gate() { [[ "$mode" != open-sha ]] || echo "call:sha:$([[ "$3" == "$(git -C "$SH" rev-parse refs/remotes/origin/release/v1.0.1)" ]] && echo checked || echo "${3:-none}")"; echo call:gate; [[ "$FS_STATE" == MERGED ]] || git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"; }
+        host_merge_gate() { [[ "$mode" != *-sha ]] || echo "call:sha:$([[ "$3" == "$(git -C "$SH" rev-parse refs/remotes/origin/release/v1.0.1)" ]] && echo checked || echo "${3:-empty}")"; echo call:gate; [[ "$FS_STATE" == MERGED ]] || git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"; }
         host_merge_commit() { echo "$FS_MERGE"; }
         host_find_release_pr() { [[ "$mode" != no-pr* ]] || return 0; [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
         fr_tag_on_tip() { echo call:tag; }
@@ -729,7 +729,7 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
                     FS_MERGE=$(git -C "$SH" commit-tree -p "$other" -p "$FS_MERGE" -m merge "$FS_MERGE^{tree}")
                     git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"
                 fi ;;
-            state-unreadable) FS_STATE=UNREADABLE; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
+            state-unreadable | unreadable-sha) FS_STATE=UNREADABLE; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
             merged) FS_STATE=MERGED; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
             rebased) # the PR held the bump and a second commit
                 FS_STATE=MERGED; FS_MERGE=$(sh_bump_commit)
@@ -747,11 +747,12 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
         fr_finish_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last_tag:"v1.0.0",head:$h,classification:"BUMP"}')"
     ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: the default branch has changes.*/unseen/p' -e 's/^FAIL demo: fetch before the merge.*/nofetch/p' \
         -e 's/^FAIL demo: the bump changes more than.*/foreign/p' -e 's/^FAIL demo: cannot compare the bump.*/nobranch/p' \
-        -e 's/^FAIL demo: the plan row carries no surveyed head.*/nohead/p' | paste -sd ' ' -
+        -e 's/^FAIL demo: the plan row carries no surveyed head.*/nohead/p' -e 's/^FAIL demo: the surveyed head .* is not part of.*/gone/p' | paste -sd ' ' -
 }
 SH_NOW=$(git -C "$SH" rev-parse HEAD)
 check "finish: an unchanged default branch is merged and tagged (control)" "gate tag" "$(finish_surveyed "$SH_NOW" open)"
 check "finish: the gate gets the commit that was checked" "sha:checked gate tag" "$(finish_surveyed "$SH_NOW" open-sha)"
+check "finish: a PR whose state cannot be read is confirmed, never merged" "sha:none gate tag" "$(finish_surveyed "$SH_NOW" unreadable-sha)"
 check "finish: a bump that is already merged is tagged (control)" "gate tag" "$(finish_surveyed "$SH_NOW" merged)"
 check "finish: a merged bump whose PR state cannot be read is tagged" "gate tag" "$(finish_surveyed "$SH_NOW" state-unreadable)"
 check "finish: a survey repeated after the merge is tagged" "gate tag" "$(finish_surveyed resurveyed merged)"
@@ -773,6 +774,8 @@ check "finish: a merged bump without a surveyed head pushes no tag" "gate nohead
 check "finish: a prepared version without a PR and without a surveyed head pushes no tag" "nohead" "$(finish_surveyed "" no-pr)"
 check "finish: a prepared version without a PR is tagged at the surveyed head (control)" "tag" "$(finish_surveyed "$SH_NOW" no-pr)"
 check "finish: a version that lands after the survey without a PR is tagged (control)" "tag" "$(finish_surveyed "$SH_NOW" no-pr-bumped)"
+check "finish: a surveyed head that a force-push removed pushes no tag" "gone" \
+    "$(finish_surveyed "$(SH_MANIFEST='{"name":"demo","version":"1.0.1","hooks":{}}' sh_bump_commit)" no-pr-bumped)"
 check "finish: a hook that lands after the survey without a PR pushes no tag" "foreign" "$(finish_surveyed "$SH_NOW" no-pr-content)"
 
 # --- an open PR that takes back what the release ships -----------------------
@@ -1415,7 +1418,7 @@ check "merge gate: the merge is bound to the checked commit" "0 yes" \
     "$gate_rc $(grep -q -- '--match-head-commit c0ffee' "$WORK/gate-checked-head/merges" && echo yes || echo no)"
 GATE_SHA=0ld run_gate moved-head 60 "$(gate_pr OPEN CLEAN MERGEABLE true "[$GREEN_REQ]")"
 check "merge gate: another head is not merged, and auto-merge is taken back" "1 1 yes yes" \
-    "$gate_rc $gate_polls $(grep -q '^PR #245 has a new head c0ffee, the check read 0ld' <<< "$gate_out" && echo yes || echo no) $(grep -q -- '--disable-auto' "$WORK/gate-moved-head/merges" && ! grep -q -- '--merge' "$WORK/gate-moved-head/merges" && echo yes || echo no)"
+    "$gate_rc $gate_polls $(grep -q '^PR #245 has the head c0ffee, but the check read 0ld' <<< "$gate_out" && echo yes || echo no) $(grep -q -- '--disable-auto' "$WORK/gate-moved-head/merges" && ! grep -q -- '--merge' "$WORK/gate-moved-head/merges" && echo yes || echo no)"
 GATE_SHA=0ld run_gate moved-head-merged 60 "$(gate_pr MERGED UNKNOWN UNKNOWN false "[$GREEN_REQ]")"
 check "merge gate: a PR that is merged already returns to the check after the merge" 0 "$gate_rc"
 

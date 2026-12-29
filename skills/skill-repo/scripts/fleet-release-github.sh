@@ -436,7 +436,7 @@ host_merge_gate() { # REPO NUMBER [SHA] — wait until the PR is merged; with SH
             oid=$(jq -r '.headRefOid // "unknown"' <<< "$j")
             if [[ -n "$sha" && "$oid" != "$sha" ]]; then
                 host_disarm_automerge "$r" "$num" < /dev/null
-                echo "PR #$num has a new head $oid, the check read $sha — PR left open; read the new commit"
+                echo "PR #$num has the head $oid, but the check read $sha — PR left open; read that commit, then run finish again"
                 return 1
             fi
             mss=$(jq -r '.mergeStateStatus // "UNKNOWN"' <<< "$j")
