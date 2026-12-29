@@ -19,9 +19,10 @@
 - A SAST job's interpreter bounds what it scans, and says nothing
 - A new script is committed `100755`, not just `chmod +x` locally
 - `grep -q` behind a pipe reports a match as a failure under `pipefail`
+- A test class behind `unittest.main()` does not run
 
 Process learnings from cross-session retrospectives (§§1–10 from 2026-06-27,
-§§11–13 from 2026-09-17, § 14 from 2026-12-27). Companion to
+§§11–13 from 2026-09-17, § 14 from 2026-12-27, § 15 from 2026-12-29). Companion to
 [`skill-quality.md`](skill-quality.md) (SKILL.md sizing) and the
 [`validation-checklist.md`](validation-checklist.md) (pre-completion checks).
 Each item is a habit that prevents a costly redo, not a structural rule.
@@ -469,3 +470,14 @@ of the text:
   `grep -q PATTERN < <(command)`. The status of `command` is lost: when it
   fails before it prints a match, the result looks like "no match". Where that
   matters, run the command first and test its status.
+
+## 15. A test class behind `unittest.main()` does not run
+
+`unittest.main()` ends the process. A `TestCase` below `if __name__ == "__main__":` is
+skipped when the file runs directly, while `python -m unittest discover -s tests` finds it.
+Keep the call at the end of the file, and accept a run on the number behind `Ran`, not only
+on its exit code.
+
+`python -m unittest tests.test_x` without `tests/__init__.py` ends with
+`ModuleNotFoundError` as soon as an installed package is also named `tests`.
+`discover -s tests -p test_x.py` does not depend on this.

@@ -59,6 +59,14 @@ Resolution order:
 
 If unresolvable: do NOT patch local cache. Either ask user or refuse.
 
+**Before you create a file, ask who owns it.** An eval or a checkpoint stands in the skill
+that it checks, and a rule stands in one skill. A second copy in another place is an
+error: link to the first one.
+
+**After a fix, run the whole flow from the fixed copy.** A script beside it can come from
+another checkout and still have the defect, and when both write the same file, the old one
+can win. Print for each command which file it resolves to.
+
 ## Rule 2: Workspace preference order
 
 For each skill-update target, select working directory in this order:
