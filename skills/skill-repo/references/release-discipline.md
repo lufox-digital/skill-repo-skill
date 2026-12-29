@@ -953,8 +953,11 @@ Both commands below pin verification to the **specific repository** that's expec
 # Archive name patterns: <skill>-skill-vX.Y.Z.zip and <plugin>-plugin-vX.Y.Z.zip.
 # --signer-workflow is required: the attestation is signed by the shared
 # reusable workflow, and --repo alone checks the signer against the consumer.
+# --source-ref names the tag of the release: without it, a genuine archive of an
+# older release passes under a newer file name. Skill releases run on a tag push.
 gh attestation verify <skill-name>-skill-vX.Y.Z.zip --repo lufox-digital/<repo-name> \
-  --signer-workflow lufox-digital/skill-repo-skill/.github/workflows/release.yml
+  --signer-workflow lufox-digital/skill-repo-skill/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
 echo "rc=$?"   # success prints nothing when stdout is not a terminal
 
 # Cosign sign-blob signature on the checksums (no GitHub API needed).
@@ -974,17 +977,16 @@ cosign verify-blob \
 sha256sum --check SHA256SUMS.txt
 ```
 
-If verification fails:
-
 Releases made before the organisation rename (2026-12-04) are signed with the identity `https://github.com/netresearch/…`. Do not widen the regex to the old name. Verify such a release against the immutable ID of our organisation (`151247`) and a signing time before the rename instead (tested on 2026-12-28 with gh 2.108.0 on `SHA256SUMS.txt` of skill-repo-skill v4.4.0):
 
 ```bash
 set -o pipefail
+TAG=vX.Y.Z
 FILE=SHA256SUMS.txt   # or an archive of the release
 gh attestation download "$FILE" --owner lufox-digital
 BUNDLE=$(ls sha256?"$(sha256sum "$FILE" | cut -d' ' -f1)".jsonl)   # the download wrote this file; ? is a colon, on Windows a dash
 TZ=UTC gh attestation verify "$FILE" \
-  --bundle "$BUNDLE" --repo netresearch/<repo-name> --format json \
+  --bundle "$BUNDLE" --repo netresearch/<repo-name> --source-ref "refs/tags/$TAG" --format json \
   --signer-workflow netresearch/skill-repo-skill/.github/workflows/release.yml \
   | jq -e 'length > 0 and all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247"
       and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
@@ -992,6 +994,9 @@ TZ=UTC gh attestation verify "$FILE" \
 
 The file is ours when the last command prints `true` and exits 0. For `SHA256SUMS.txt`, then run `sha256sum --check --ignore-missing SHA256SUMS.txt` in the directory with the archives: it checks each archive that is there. Without `--bundle`, `gh` does not find the attestation.
 
+If verification fails:
+
+- `gh attestation verify` returns `expected SourceRepositoryRef to be refs/tags/…` when the file belongs to another release than the one you named.
 - `gh attestation verify` returns `Error: verifying with issuer "sigstore.dev"` when `--signer-workflow` is missing: `--repo` then also constrains the signer, and the signer is `skill-repo-skill`, not the consumer. Measured with gh 2.101.0 on github-release-skill v1.1.0 and v1.2.0; both pass with the flag, and a random file then fails with HTTP 404.
 - `gh attestation verify` returns `error: no attestations found` when `--repo` is wrong (or when the release predates this workflow).
 - `cosign verify-blob` returns `error: certificate identity does not match` when the regex is wrong, or `bundle verification failed` when `.sigstore.json` doesn't correspond to the file.
