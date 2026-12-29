@@ -536,12 +536,13 @@ mkdir -p "$SH/.claude-plugin" "$SH/skills/demo/references" "$SH/tests"
 echo '{"name":"demo","version":"1.0.0"}' > "$SH/.claude-plugin/plugin.json"
 git -C "$SH" add -A && git -C "$SH" commit -qm "surveyed"
 SH_HEAD=$(git -C "$SH" rev-parse HEAD)
+sh_manifest='{"name":"demo","version":"1.0.1"}'
 sh_bump_commit() { # [MERGE] — a commit on HEAD that raises the version; MERGE merges it
-    # SH_FOREIGN names a file that the commit adds as well
+    # SH_FOREIGN names a file that the commit adds as well, SH_MANIFEST another manifest
     local merge="${1:-}" idx="$WORK/surveyed/index" blob tree c
     rm -f "$idx"
     GIT_INDEX_FILE="$idx" command git -C "$SH" read-tree HEAD
-    blob=$(echo '{"name":"demo","version":"1.0.1"}' | command git -C "$SH" hash-object -w --stdin)
+    blob=$(echo "${SH_MANIFEST:-$sh_manifest}" | command git -C "$SH" hash-object -w --stdin)
     GIT_INDEX_FILE="$idx" command git -C "$SH" update-index --cacheinfo "100644,$blob,.claude-plugin/plugin.json"
     [[ -z "${SH_FOREIGN:-}" ]] || GIT_INDEX_FILE="$idx" command git -C "$SH" update-index --add --cacheinfo "100644,$blob,$SH_FOREIGN"
     tree=$(GIT_INDEX_FILE="$idx" command git -C "$SH" write-tree)
@@ -637,6 +638,64 @@ check "bump: a bump in a leftover worktree is refused after the default branch m
 git -C "$SH" worktree remove --force "$WORK/surveyed/left"; git -C "$SH" branch -qD release/v1.0.1
 git -C "$SH" reset -q --hard "$SH_BEFORE_CI"
 
+# --- a bump may change nothing but the version in the files it may change -----
+VC="$WORK/version-only/demo"
+mk_repo "$VC"
+mkdir -p "$VC/.claude-plugin" "$VC/skills/demo"
+vc_write() { # VERSION — the version files at VERSION
+    printf '{"name":"demo","version":"%s","description":"d"}\n' "$1" | tee "$VC/plugin.json" > "$VC/.claude-plugin/plugin.json"
+    printf -- '---\nname: demo\nversion: %s\nmetadata:\n  version: "%s"\n---\n\n# Demo\n\nRead the file.\n' "$1" "$1" > "$VC/skills/demo/SKILL.md"
+}
+vc_write 1.0.0; git -C "$VC" add -A && git -C "$VC" commit -qm base
+VC_BASE=$(git -C "$VC" rev-parse HEAD)
+bump_with() { # COMMAND... — the verdict on a bump that COMMAND changed as well
+    git -C "$VC" checkout -q --detach "$VC_BASE"
+    vc_write 1.0.1; mkdir -p "$VC/changelog.d"; echo "## 1.0.1" > "$VC/CHANGELOG.md"
+    (cd "$VC" && "$@")
+    git -C "$VC" add -A && git -C "$VC" commit -qm bump
+    fr_bump_only_ok demo "$VC" "$VC_BASE" HEAD && echo ok
+}
+check "bump content: a new version in every file passes (control)" ok "$(bump_with true)"
+check "bump content: a reformatted manifest passes" ok \
+    "$(bump_with sh -c 'jq . plugin.json > p && mv p plugin.json')"
+for vc_file in plugin.json .claude-plugin/plugin.json; do
+    check "bump content: a hook in $vc_file is refused" "FAIL demo: the bump changes more than the version in $vc_file — read it" \
+        "$(bump_with sh -c "jq '.hooks = {}' $vc_file > p && mv p $vc_file" || true)"
+done
+check "bump content: a manifest that is no JSON is refused" "FAIL demo: the bump changes more than the version in plugin.json — read it" \
+    "$(bump_with sh -c 'echo x > plugin.json' || true)"
+vc_skill="FAIL demo: the bump changes more than the version in skills/demo/SKILL.md — read it"
+check "bump content: another sentence in SKILL.md is refused" "$vc_skill" \
+    "$(bump_with sh -c 'echo "Run the script." >> skills/demo/SKILL.md' || true)"
+check "bump content: text behind the version is refused" "$vc_skill" \
+    "$(bump_with sh -c "sed -i.bak 's/^version: 1.0.1/version: 1.0.1 and more/' skills/demo/SKILL.md && rm skills/demo/SKILL.md.bak" || true)"
+check "bump content: another version in the body of SKILL.md is refused" "$vc_skill" \
+    "$(bump_with sh -c 'printf "version: 2.0.0\n" >> skills/demo/SKILL.md' || true)"
+vc_body() { sed -i.bak 's/^Read the file\.$/version: 9.9.9/' "$VC/skills/demo/SKILL.md"; rm "$VC/skills/demo/SKILL.md.bak"; }
+vc_base_save="$VC_BASE"
+git -C "$VC" checkout -q --detach "$VC_BASE"; vc_body; git -C "$VC" commit -qam "a version in the body"; VC_BASE=$(git -C "$VC" rev-parse HEAD)
+check "bump content: a changed version in the body of SKILL.md is refused" "$vc_skill" \
+    "$(bump_with sh -c "sed -i.bak 's/^Read the file\.$/version: 9.9.8/' skills/demo/SKILL.md && rm skills/demo/SKILL.md.bak" || true)"
+check "bump content: an unchanged version in the body passes (control)" ok "$(bump_with vc_body)"
+VC_BASE="$vc_base_save"
+vc_text() { # OLD NEW — another version in a long description, at the depth of a child
+    sed -i.bak -e "s/^name: demo$/name: demo\\
+description: |\\
+  version: $1/" "$VC/skills/demo/SKILL.md"; rm "$VC/skills/demo/SKILL.md.bak"
+}
+git -C "$VC" checkout -q --detach "$VC_BASE"; vc_text 7.0.0; git -C "$VC" commit -qam "a version in the description"; VC_BASE=$(git -C "$VC" rev-parse HEAD)
+check "bump content: a changed version in a long description is refused" "$vc_skill" "$(bump_with vc_text 7.0.1 || true)"
+check "bump content: the same version in a long description passes (control)" ok "$(bump_with vc_text 7.0.0)"
+VC_BASE="$vc_base_save"
+vc_newline=$'CHANGELOG.md\nplugin.json'
+check "bump content: a path with a line break is no version file" \
+    'FAIL demo: the bump changes more than the version files ("CHANGELOG.md\nplugin.json") — read it' \
+    "$(bump_with touch "$vc_newline" || true)"
+check "bump content: a deleted SKILL.md is refused" "$vc_skill" \
+    "$(bump_with rm skills/demo/SKILL.md || true)"
+check "bump content: a new SKILL.md is refused" "FAIL demo: the bump changes more than the version in skills/other/SKILL.md — read it" \
+    "$(bump_with sh -c 'mkdir -p skills/other && echo x > skills/other/SKILL.md' || true)"
+
 finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
     local head="$1" mode="$2"
     # shellcheck disable=SC2030,SC2031,SC2034,SC2329  # subshell on purpose; fr_finish_one reads the variable and calls the stubs
@@ -645,14 +704,14 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
         FS_MERGE=$(sh_bump_commit merge)
         fr_check_origin() { :; }; fr_remote_tag_commit() { :; }
         fr_fetch_branches() { [[ "$mode" != fetch-fails ]]; }
-        fr_opened_lookup() { [[ "$mode" == no-pr ]] || echo 7; }; fr_open_removals_ok() { :; }; fr_parity_from_ref() { :; }
+        fr_opened_lookup() { [[ "$mode" == no-pr* ]] || echo 7; }; fr_open_removals_ok() { :; }; fr_parity_from_ref() { :; }
         fr_release_verified() { :; }; fr_cleanup_release_branch() { :; }
         host_display() { echo "test/$1"; }; host_origin_suffix() { :; }
         host_disarm_automerge() { echo call:disarm; }
-        host_remote_tip() { git -C "$SH" rev-parse HEAD; }
-        host_merge_gate() { echo call:gate; [[ "$FS_STATE" == MERGED ]] || git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"; }
+        host_remote_tip() { git -C "$SH" rev-parse "$([[ "$mode" == no-pr-* ]] && echo refs/remotes/origin/main || echo HEAD)"; }
+        host_merge_gate() { [[ "$mode" != *-sha ]] || echo "call:sha:$([[ "$3" == "$(git -C "$SH" rev-parse refs/remotes/origin/release/v1.0.1)" ]] && echo checked || echo "${3:-empty}")"; echo call:gate; [[ "$FS_STATE" == MERGED ]] || git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"; }
         host_merge_commit() { echo "$FS_MERGE"; }
-        host_find_release_pr() { [[ "$mode" != no-pr ]] || return 0; [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
+        host_find_release_pr() { [[ "$mode" != no-pr* ]] || return 0; [[ "$FS_STATE" != UNREADABLE ]] || return 1; echo "7 https://example.invalid/pr/7 $FS_STATE sweep-bot"; }
         fr_tag_on_tip() { echo call:tag; }
         FS_STATE=OPEN
         git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(sh_bump_commit)"
@@ -660,13 +719,19 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
             foreign-file)
                 git -C "$SH" update-ref refs/remotes/origin/main HEAD
                 git -C "$SH" update-ref refs/remotes/origin/release/v1.0.1 "$(SH_FOREIGN=skills/demo/scripts/x.sh sh_bump_commit)" ;;
+            content-in-gate) # another manifest is pushed while the gate waits
+                git -C "$SH" update-ref refs/remotes/origin/main HEAD
+                FS_MERGE=$(SH_MANIFEST='{"name":"demo","version":"1.0.1","hooks":{}}' sh_bump_commit merge) ;;
             foreign-in-gate) # pushed to the release branch while the gate waits
                 git -C "$SH" update-ref refs/remotes/origin/main HEAD
                 FS_MERGE=$(SH_FOREIGN=skills/demo/scripts/x.sh sh_bump_commit merge) ;;
             no-branch)
                 git -C "$SH" update-ref refs/remotes/origin/main HEAD
                 git -C "$SH" update-ref -d refs/remotes/origin/release/v1.0.1 ;;
-            open | fetch-fails | no-pr) git -C "$SH" update-ref refs/remotes/origin/main HEAD ;;
+            open | open-sha | fetch-fails | no-pr) git -C "$SH" update-ref refs/remotes/origin/main HEAD ;;
+            no-pr-bumped) git -C "$SH" update-ref refs/remotes/origin/main "$(sh_bump_commit)" ;;
+            no-pr-content) # the version and a hook land after the survey
+                git -C "$SH" update-ref refs/remotes/origin/main "$(SH_MANIFEST='{"name":"demo","version":"1.0.1","hooks":{}}' sh_bump_commit)" ;;
             open-at-version | version-before-merge) # somebody else set the planned version and shipped a file
                 local other
                 other=$(git -C "$SH" commit-tree -p HEAD -m "1.0.1 and more" "$FS_MERGE^{tree}")
@@ -677,7 +742,7 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
                     FS_MERGE=$(git -C "$SH" commit-tree -p "$other" -p "$FS_MERGE" -m merge "$FS_MERGE^{tree}")
                     git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE"
                 fi ;;
-            state-unreadable) FS_STATE=UNREADABLE; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
+            state-unreadable | unreadable-sha) FS_STATE=UNREADABLE; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
             merged) FS_STATE=MERGED; git -C "$SH" update-ref refs/remotes/origin/main "$FS_MERGE" ;;
             rebased) # the PR held the bump and a second commit
                 FS_STATE=MERGED; FS_MERGE=$(sh_bump_commit)
@@ -695,10 +760,12 @@ finish_surveyed() { # HEAD-OF-THE-PLAN MODE — the steps fr_finish_one reached
         fr_finish_one "$(jq -nc --arg h "$head" '{repo:"demo",version:"1.0.1",last_tag:"v1.0.0",head:$h,classification:"BUMP"}')"
     ) 2>&1 | sed -n -e 's/^call://p' -e 's/^FAIL demo: the default branch has changes.*/unseen/p' -e 's/^FAIL demo: fetch before the merge.*/nofetch/p' \
         -e 's/^FAIL demo: the bump changes more than.*/foreign/p' -e 's/^FAIL demo: cannot compare the bump.*/nobranch/p' \
-        -e 's/^FAIL demo: the plan row carries no surveyed head.*/nohead/p' | paste -sd ' ' -
+        -e 's/^FAIL demo: the plan row carries no surveyed head.*/nohead/p' -e 's/^FAIL demo: the surveyed head .* is not part of.*/gone/p' | paste -sd ' ' -
 }
 SH_NOW=$(git -C "$SH" rev-parse HEAD)
 check "finish: an unchanged default branch is merged and tagged (control)" "gate tag" "$(finish_surveyed "$SH_NOW" open)"
+check "finish: the gate gets the commit that was checked" "sha:checked gate tag" "$(finish_surveyed "$SH_NOW" open-sha)"
+check "finish: a PR whose state cannot be read is confirmed, never merged" "sha:none gate tag" "$(finish_surveyed "$SH_NOW" unreadable-sha)"
 check "finish: a bump that is already merged is tagged (control)" "gate tag" "$(finish_surveyed "$SH_NOW" merged)"
 check "finish: a merged bump whose PR state cannot be read is tagged" "gate tag" "$(finish_surveyed "$SH_NOW" state-unreadable)"
 check "finish: a survey repeated after the merge is tagged" "gate tag" "$(finish_surveyed resurveyed merged)"
@@ -713,11 +780,16 @@ check "finish: a change that landed before a finished merge pushes no tag" "gate
 check "finish: a change that lands while the gate waits pushes no tag" "gate unseen" "$(finish_surveyed "$SH_HEAD" lands-in-gate)"
 check "finish: a foreign file on the release branch leaves the PR unmerged and disarmed" "disarm foreign" "$(finish_surveyed "$SH_NOW" foreign-file)"
 check "finish: a foreign file that is pushed while the gate waits pushes no tag" "gate foreign" "$(finish_surveyed "$SH_NOW" foreign-in-gate)"
+check "finish: a hook in the manifest that is pushed while the gate waits pushes no tag" "gate foreign" "$(finish_surveyed "$SH_NOW" content-in-gate)"
 check "finish: an open PR without its release branch is refused" "disarm nobranch" "$(finish_surveyed "$SH_NOW" no-branch)"
 check "finish: a plan row without a surveyed head merges nothing" "disarm nohead" "$(finish_surveyed "" open)"
 check "finish: a merged bump without a surveyed head pushes no tag" "gate nohead" "$(finish_surveyed "" merged)"
 check "finish: a prepared version without a PR and without a surveyed head pushes no tag" "nohead" "$(finish_surveyed "" no-pr)"
 check "finish: a prepared version without a PR is tagged at the surveyed head (control)" "tag" "$(finish_surveyed "$SH_NOW" no-pr)"
+check "finish: a version that lands after the survey without a PR is tagged (control)" "tag" "$(finish_surveyed "$SH_NOW" no-pr-bumped)"
+check "finish: a surveyed head that a force-push removed pushes no tag" "gone" \
+    "$(finish_surveyed "$(SH_MANIFEST='{"name":"demo","version":"1.0.1","hooks":{}}' sh_bump_commit)" no-pr-bumped)"
+check "finish: a hook that lands after the survey without a PR pushes no tag" "foreign" "$(finish_surveyed "$SH_NOW" no-pr-content)"
 
 # --- an open PR that takes back what the release ships -----------------------
 # 2026-12-24: the PR that removed a new script was open for 27 minutes when the
@@ -1285,7 +1357,7 @@ chmod +x "$GATE_BIN/gh"
 
 gate_pr() { # STATE MERGESTATE MERGEABLE AUTOMERGE(true|false) CONTEXTS-JSON
     jq -nc --arg s "$1" --arg m "$2" --arg g "$3" --argjson a "$4" --argjson c "$5" \
-        '{data: {repository: {pullRequest: {state: $s, mergeStateStatus: $m, mergeable: $g,
+        '{data: {repository: {pullRequest: {state: $s, mergeStateStatus: $m, mergeable: $g, headRefOid: "c0ffee",
           autoMergeRequest: (if $a then {enabledAt: "2026-10-21T00:00:00Z"} else null end),
           commits: {nodes: [{commit: {statusCheckRollup: {contexts:
             {pageInfo: {hasNextPage: false, endCursor: null}, nodes: $c}}}}]}}}}}'
@@ -1312,7 +1384,7 @@ run_gate() { # CASE TIMEOUT FIXTURE... — sets gate_out, gate_rc, gate_polls
     # shellcheck disable=SC2016  # $1 expands in the child bash, not here
     PATH="$GATE_BIN:$PATH" GH_STUB_DIR="$dir" FR_POLL_SECONDS=0 \
         FR_MERGE_TIMEOUT="$timeout_s" timeout -k 5 20 bash -c \
-        'source "$1" && host_merge_gate some-skill 245' _ "$SCRIPTS/fleet-release-github.sh" \
+        'source "$1" && host_merge_gate some-skill 245 "$2"' _ "$SCRIPTS/fleet-release-github.sh" "${GATE_SHA:-}" \
         > "$dir/out" 2>&1 < /dev/null
     gate_rc=$?
     gate_out=$(< "$dir/out")
@@ -1351,6 +1423,17 @@ run_gate red-optional-plain 60 \
     "$(gate_pr MERGED UNKNOWN UNKNOWN false "[$RED_OPT, $GREEN_REQ]")"
 check "merge gate: UNSTABLE without auto-merge is merged plainly" "0 1" \
     "$gate_rc $(wc -l < "$WORK/gate-red-optional-plain/merges" 2> /dev/null | tr -d ' ' || echo 0)"
+
+# The engine checked one commit. The merge names it, and another head stops the gate.
+GATE_SHA=c0ffee run_gate checked-head 60 \
+    "$(gate_pr OPEN CLEAN MERGEABLE false "[$GREEN_REQ]")" "$(gate_pr MERGED UNKNOWN UNKNOWN false "[$GREEN_REQ]")"
+check "merge gate: the merge is bound to the checked commit" "0 yes" \
+    "$gate_rc $(grep -q -- '--match-head-commit c0ffee' "$WORK/gate-checked-head/merges" && echo yes || echo no)"
+GATE_SHA=0ld run_gate moved-head 60 "$(gate_pr OPEN CLEAN MERGEABLE true "[$GREEN_REQ]")"
+check "merge gate: another head is not merged, and auto-merge is taken back" "1 1 yes yes" \
+    "$gate_rc $gate_polls $(grep -q '^PR #245 has the head c0ffee, but the check read 0ld' <<< "$gate_out" && echo yes || echo no) $(grep -q -- '--disable-auto' "$WORK/gate-moved-head/merges" && ! grep -q -- '--merge' "$WORK/gate-moved-head/merges" && echo yes || echo no)"
+GATE_SHA=0ld run_gate moved-head-merged 60 "$(gate_pr MERGED UNKNOWN UNKNOWN false "[$GREEN_REQ]")"
+check "merge gate: a PR that is merged already returns to the check after the merge" 0 "$gate_rc"
 
 run_gate red-required 60 "$(gate_pr OPEN BLOCKED MERGEABLE true "[$RED_OPT, $RED_REQ]")"
 check "merge gate: red REQUIRED check -> rc 1" 1 "$gate_rc"
