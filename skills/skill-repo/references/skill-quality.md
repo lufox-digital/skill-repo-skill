@@ -242,8 +242,12 @@ Five ways an eval's input measures something other than the skill:
   `--safe-mode`. Results from the runner of `skill-repo` 5.4.0 or older were
   measured without the flag, so they can show too small an effect. Measure
   again before you compare them with a newer result. The version in a result is
-  the one of the measured skill. The runner is `provenance.runner_commit` in
-  `ab-results.json`, and a result without this field is an old one.
+  the one of the measured skill. The runner is `provenance.runner_script_sha` in
+  `ab-results.json`, the Git blob hash of the script. In a checkout of
+  `skill-repo-skill`, `git cat-file -p HASH` prints that script: look for
+  `--safe-mode` in it. If Git does not know the hash, run `git fetch origin` in a
+  full clone and try again. If Git still does not know it, the script is no
+  published version, so measure again. A result without this field is an old one.
   A harness of your own that passes the skill text with
   `--append-system-prompt` needs the flag too. A harness that loads the skill
   itself must not use it, because the flag switches off that skill as well.
