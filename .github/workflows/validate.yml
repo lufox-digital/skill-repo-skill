@@ -346,17 +346,16 @@ jobs:
           echo "=== ruff check ==="
           # --extend-exclude: the vendored tools checkout must not be linted
           # under the CONSUMER repo's ruff config (find above prunes it too)
-          # renovate: datasource=pypi depName=ruff
-          uvx --no-build ruff@0.17.8 check --extend-exclude .skill-repo-tools .
+          # ruff and ty are unpinned on purpose: linters and dev tooling run their
+          # newest release, and a release that turns this red is fixed in the
+          # calling repository, not pinned away. @latest makes uvx refresh a
+          # cached older version instead of reusing it.
+          uvx --no-build ruff@latest check --extend-exclude .skill-repo-tools .
           echo "=== ruff format ==="
-          # renovate: datasource=pypi depName=ruff
-          uvx --no-build ruff@0.17.8 format --check --extend-exclude .skill-repo-tools .
+          uvx --no-build ruff@latest format --check --extend-exclude .skill-repo-tools .
           echo "=== ty check ==="
-          # Unpinned on purpose, unlike ruff above: linters and dev tooling run
-          # their newest release, and a release that turns this red is fixed
-          # in the calling repository, not pinned away. @latest makes uvx
-          # refresh a cached older ty instead of reusing it. --exclude keeps the
-          # vendored tools checkout out of the consumer's type check.
+          # --exclude keeps the vendored tools checkout out of the consumer's
+          # type check.
           uvx --no-build ty@latest check --output-format github --exclude .skill-repo-tools .
 
       - name: Validate checkpoint schemas

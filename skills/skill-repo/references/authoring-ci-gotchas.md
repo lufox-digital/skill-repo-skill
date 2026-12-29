@@ -328,6 +328,11 @@ A `customManagers` entry pins ad-hoc tool versions in workflow files
 they move. Both of its failure modes are invisible, because **"no dependency
 found here" and "nothing to update here" produce the same output: none.**
 
+A tool that runs at `@latest` needs no such entry, because there is no pin to
+track. Our linters run that way (`uvx --no-build ruff@latest`). The entry is for
+a version that stays pinned: a runtime or build dependency, such as the `pyyaml`
+that a script imports, or a tool that needs a fixed version.
+
 *It stops matching.* Ours was written against `uvx <name>@<version>` with an
 optional `--from <x>` in front. Sixteen minutes later another commit hardened
 the pin to `uvx --no-build ruff@0.16.0`, and the pattern matched nothing from
@@ -343,14 +348,17 @@ Three habits follow.
 
 **Run the pattern against the real file after every change to an annotated
 command line, and check the count.** One call, and it distinguishes the two
-states the tool cannot:
+states the tool cannot. Set both paths to the files of the repository that has
+the manager:
 
 ```bash
 python3 - <<'PY'
 import json, re, pathlib
 cfg = json.loads(pathlib.Path("renovate.json").read_text())
 text = pathlib.Path(".github/workflows/validate.yml").read_text()
-for mgr in cfg["customManagers"]:          # iterate: a repo may carry several
+managers = cfg.get("customManagers", [])   # a repo may carry several, or none
+print(len(managers), "custom manager(s)")
+for mgr in managers:
     for pat in mgr["matchStrings"]:
         hits = [m.group("currentValue") for m in re.finditer(pat.replace("(?<", "(?P<"), text)]
         print(len(hits), hits)
