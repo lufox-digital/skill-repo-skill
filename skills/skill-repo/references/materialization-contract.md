@@ -244,6 +244,15 @@ ignored the type and credited whichever arm *contained* the pattern, so a negati
 expectation could not be stated as an assertion at all and had to live in
 `samples.failing`. Both directions are now pinned in `tests/run-ab-evals.sh`.
 
+**Only a leading `(?i)` works.** POSIX ERE knows no `(?is)`, `(?:…)` or `(?!…)`. grep drops the
+`?` and reads the rest as text: `(?is)foo` matches "isfoo" and never "foo", and `(?:a|b)` matches
+":a" or "b". A positive assertion loses that branch, and a `must_not` for it always passes. Write
+`(a|b)` for `(?:a|b)`, and a `must_not` assertion for `(?!…)`. Nothing replaces `(?s)`: grep reads
+line by line, so write two assertions. With `EVALS_BASE_FILE` (pull request) the validator fails
+for an eval that is new or whose `assertions` changed. Without it (local run, push build) it only
+warns, so read the WARN lines. This also holds for `*_contains`: to find the
+literal text `(?:x)`, escape each special character, `\(\?:x\)`.
+
 **Four rules for a pattern.** Each one comes from review findings on
 [git-workflow-skill#487](https://github.com/lufox-digital/git-workflow-skill/pull/487) and
 [typo3-testing-skill#268](https://github.com/lufox-digital/typo3-testing-skill/pull/268),
@@ -278,6 +287,8 @@ Two things change for evals **without** a samples block: patterns are now checke
 parseable by `grep -E`, and an unparseable one fails — except under a `*_contains` type,
 where the value is usually a literal and the mismatch is the grader's, so it only warns.
 Nothing else about validation changed, and no evals.json in the fleet changes verdict.
+The later check for inline groups warns for an untouched eval and fails only for a new or
+changed one.
 
 ### What these evals cannot measure, and why it matters
 
