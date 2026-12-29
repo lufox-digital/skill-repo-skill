@@ -19,7 +19,10 @@
 #                                  newest PR/MR for BRANCH, or nothing
 #   host_arm_automerge REPO ID     arm auto-merge (or no-op); never fails the repo;
 #                                  not called when FR_AUTO_MERGE=0
-#   host_merge_gate REPO ID        wait until merged; 0 merged, 1 failed/timeout.
+#   host_merge_gate REPO ID [SHA]  wait until merged; 0 merged, 1 failed/timeout.
+#                                  With SHA, the commit that the engine checked,
+#                                  it merges only while SHA is the head and
+#                                  fails when the head is another one.
 #                                  "Failed" means the PR/MR can no longer merge
 #                                  as it stands: closed, conflicting, or a red
 #                                  check the host REQUIRES. An unreadable poll
@@ -900,17 +903,50 @@ fr_surveyed_head_ok() { # REPO GITDIR SURVEYED-HEAD REF — does REF, a commit
     return 1
 }
 
+fr_without_version() { # GITDIR COMMIT PATH — a version file as text without its
+    # version, so that two commits can be compared. In a SKILL.md only the version
+    # lines of the frontmatter count, a version in the body is content. Not 0:
+    # there is no such file, or a manifest is no JSON.
+    set -o pipefail
+    case "$3" in
+        *.json) git -C "$1" show "$2:$3" 2> /dev/null | jq -eS 'del(.version)' 2> /dev/null ;;
+        *) git -C "$1" show "$2:$3" 2> /dev/null \
+            | awk '
+                /^---$/ { fences++ }
+                fences == 1 && match($0, /^[[:space:]]*version:[[:space:]]*["\047]?/) {
+                    key = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
+                    sub(/^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*/, "X", rest)
+                    $0 = key rest
+                }
+                { print }' ;;
+    esac
+}
+
 fr_bump_only_ok() { # REPO GITDIR BASE BUMP — does BUMP change only what a bump may
-    # change (FR_ALLOWLIST_RE) since it left BASE? Another file was pushed to the
-    # release branch by somebody else and was never surveyed.
-    local repo="$1" gitdir="$2" base="$3" bump="$4" extra
-    if ! extra=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$base...$bump" 2> /dev/null | tr '\0' '\n'); then
+    # change since it left BASE: the files of FR_ALLOWLIST_RE, and in a manifest
+    # or a SKILL.md nothing but the version? Anything else was pushed to the
+    # release branch by somebody else and was never surveyed. A manifest can name
+    # hooks and servers that run on every computer that installs the plugin.
+    local repo="$1" gitdir="$2" base="$3" bump="$4" changed extra from path old new
+    if ! changed=$(set -o pipefail; git -C "$gitdir" diff --no-renames --name-only -z "$base...$bump" 2> /dev/null | tr '\0' '\n') \
+        || ! from=$(git -C "$gitdir" merge-base "$base" "$bump" 2> /dev/null); then
         echo "FAIL $repo: cannot compare the bump $bump with $base"
         return 1
     fi
-    extra=$(grep -vE "$FR_ALLOWLIST_RE" <<< "$extra" | grep . || true)
+    extra=$(grep -vE "$FR_ALLOWLIST_RE" <<< "$changed" | grep . || true)
+    if [[ -n "$extra" ]]; then
+        echo "FAIL $repo: the bump changes more than the version files ($(paste -sd ' ' - <<< "$extra")) — read it"
+        return 1
+    fi
+    while IFS= read -r path; do
+        case "$path" in *.json | *SKILL.md) ;; *) continue ;; esac
+        if ! old=$(fr_without_version "$gitdir" "$from" "$path") \
+            || ! new=$(fr_without_version "$gitdir" "$bump" "$path") || [[ "$old" != "$new" ]]; then
+            extra+="${extra:+ }$path"
+        fi
+    done <<< "$changed"
     [[ -n "$extra" ]] || return 0
-    echo "FAIL $repo: the bump changes more than the version files ($(paste -sd ' ' - <<< "$extra")) — read it"
+    echo "FAIL $repo: the bump changes more than the version in $extra — read it"
     return 1
 }
 
@@ -923,7 +959,7 @@ fr_open_bump_ok() { # REPO GITDIR PR-ID SURVEYED-HEAD REF BRANCH-REF — both ch
         out+="; first close the bump PR and delete its branch, the local one and its worktree too, because they hold the old release text"
     elif ! out=$(fr_bump_only_ok "$repo" "$gitdir" "$ref" "$branch_ref"); then
         rc=1
-        out+="; take it off the release branch, or close the bump PR and plan again"
+        out+="; take that change off the release branch and keep the version, or close the bump PR and plan again"
     fi
     if [[ "$rc" -ne 0 ]] && declare -F host_disarm_automerge > /dev/null; then
         host_disarm_automerge "$repo" "$prid" < /dev/null
@@ -1438,7 +1474,7 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
         [[ "$hold_rc" -eq 0 ]] || return 1
         # The same for a change that landed after the bump. Once the PR is merged,
         # the default branch holds the bump, and only the check after the merge fits.
-        local prstate
+        local prstate checked=""
         prstate=$(host_find_release_pr "$repo" "${FR_BRANCH_PREFIX}${version}" < /dev/null | awk '{print tolower($3)}' || true)
         # The version answers only for a PR whose state cannot be read.
         if [[ -z "$prstate" ]] \
@@ -1453,9 +1489,11 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
                 echo "FAIL $repo: fetch before the merge — the survey check needs the current default branch"
                 return 1
             fi
-            fr_open_bump_ok "$repo" "$gitdir" "$prid" "$head" "origin/$default" "origin/$branch" || return 1
+            # One commit for the check and for the merge: the branch can move between.
+            checked=$(git -C "$gitdir" rev-parse -q --verify "origin/$branch^{commit}" 2> /dev/null || true)
+            fr_open_bump_ok "$repo" "$gitdir" "$prid" "$head" "origin/$default" "${checked:-origin/$branch}" || return 1
         fi
-        host_merge_gate "$repo" "$prid" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
+        host_merge_gate "$repo" "$prid" "$checked" < /dev/null || { echo "FAIL $repo: merge gate"; return 1; }
         echo "merged."
         # Tag the MERGE COMMIT, not whatever the tip is by now: between merge
         # and tag a colleague's push can land, and tagging the live tip would
@@ -1506,7 +1544,9 @@ fr_finish_one() { # ROW — exit 0 ok, 1 pre-tag failure (loop continues),
                 echo "FAIL $repo: $default moved past the surveyed head with non-bump changes ($(tr '\n' ' ' <<< "$drift")) — re-run survey and re-plan"
                 return 1
             fi
-            echo "tip moved past the surveyed head by version-surface changes only — acceptable"
+            # The names alone do not say it: a hook in a manifest is no version.
+            fr_bump_only_ok "$repo" "$gitdir" "$head" "$target" || return 1
+            echo "tip moved past the surveyed head by a version change only — acceptable"
         elif [[ -z "$head" ]]; then
             echo "FAIL $repo: the plan row carries no surveyed head — re-run survey and re-plan this repo"
             return 1

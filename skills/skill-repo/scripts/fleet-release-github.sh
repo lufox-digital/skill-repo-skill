@@ -378,7 +378,7 @@ host_arm_automerge() { # REPO NUMBER
 FR_GH_MERGE_GATE_QUERY='query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      state mergeStateStatus mergeable
+      state mergeStateStatus mergeable headRefOid
       autoMergeRequest { enabledAt }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
@@ -392,7 +392,9 @@ FR_GH_MERGE_GATE_QUERY='query($owner: String!, $repo: String!, $number: Int!, $e
   }
 }'
 
-host_merge_gate() { # REPO NUMBER — wait until the PR is merged.
+host_merge_gate() { # REPO NUMBER [SHA] — wait until the PR is merged; with SHA,
+    # merge only while SHA is the head of the PR. The engine checked that commit,
+    # and a push that lands while the gate waits was never checked.
     # Terminal outcomes, read on EVERY poll in this order (never from a stale
     # first read): MERGED -> 0; CLOSED, merge conflict, or a red check the
     # branch rules REQUIRE -> 1; the deadline -> 1. Everything else keeps
@@ -404,8 +406,8 @@ host_merge_gate() { # REPO NUMBER — wait until the PR is merged.
     #   - BLOCKED without a red required check (review thread, pending checks).
     # Completion-first: a QUEUED check reports conclusion "" (not null) and
     # must read as pending, never as failure.
-    local r="$1" num="$2" deadline now j state mss mergeable failed_req \
-        failed_opt last_opt="[]" pending automerge merr unread=0 nap last="no read yet"
+    local r="$1" num="$2" sha="${3:-}" deadline now j state mss mergeable failed_req \
+        failed_opt last_opt="[]" pending automerge merr unread=0 nap last="no read yet" oid
     deadline=$(($(date +%s) + FR_MERGE_TIMEOUT))
     while true; do
         j=""
@@ -429,6 +431,12 @@ host_merge_gate() { # REPO NUMBER — wait until the PR is merged.
             [[ "$state" == "MERGED" ]] && return 0
             if [[ "$state" == "CLOSED" ]]; then
                 echo "PR #$num was closed without merge"
+                return 1
+            fi
+            oid=$(jq -r '.headRefOid // "unknown"' <<< "$j")
+            if [[ -n "$sha" && "$oid" != "$sha" ]]; then
+                host_disarm_automerge "$r" "$num" < /dev/null
+                echo "PR #$num has a new head $oid, the check read $sha — PR left open; read the new commit"
                 return 1
             fi
             mss=$(jq -r '.mergeStateStatus // "UNKNOWN"' <<< "$j")
@@ -468,7 +476,7 @@ host_merge_gate() { # REPO NUMBER — wait until the PR is merged.
             # BLOCKED, never as CLEAN or UNSTABLE).
             if [[ "$automerge" == no ]] \
                 && { [[ "$mss" == "CLEAN" ]] || [[ "$mss" == "UNSTABLE" && "$pending" -eq 0 ]]; } \
-                && ! merr=$(gh pr merge --merge "$num" --repo "$FR_ORG/$r" 2>&1); then
+                && ! merr=$(gh pr merge --merge "$num" --repo "$FR_ORG/$r" ${sha:+--match-head-commit "$sha"} 2>&1); then
                 echo "$merr"
                 case "$merr" in
                     *"not allowed"*|*"protected branch"*)
