@@ -981,7 +981,7 @@ Releases made before the organisation rename (2026-12-04) are signed with the id
 set -o pipefail
 FILE=SHA256SUMS.txt   # or an archive of the release
 gh attestation download "$FILE" --owner lufox-digital
-BUNDLE="sha256:$(sha256sum "$FILE" | cut -d' ' -f1).jsonl"   # the download wrote this file
+BUNDLE="sha256:$(sha256sum "$FILE" | cut -d' ' -f1).jsonl"   # the download wrote this file; on Windows the name has a dash in place of the colon
 TZ=UTC gh attestation verify "$FILE" \
   --bundle "$BUNDLE" --owner netresearch --format json \
   --signer-workflow netresearch/skill-repo-skill/.github/workflows/release.yml \
