@@ -984,6 +984,7 @@ gh attestation download "$FILE" --owner lufox-digital
 BUNDLE="sha256:$(sha256sum "$FILE" | cut -d' ' -f1).jsonl"   # the download wrote this file
 TZ=UTC gh attestation verify "$FILE" \
   --bundle "$BUNDLE" --owner netresearch --format json \
+  --signer-workflow netresearch/skill-repo-skill/.github/workflows/release.yml \
   | jq -e 'length > 0 and all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247"
       and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
 ```
