@@ -199,7 +199,7 @@ the skill — the instrument is the more likely defect.
 
 ### Build the prompt so it measures the skill
 
-Three ways an eval's input measures something other than the skill:
+Five ways an eval's input measures something other than the skill:
 
 - **The prompt carries the answer.** When a prompt embeds the output of a
   tool or script, for example a report the skill's script prints, build the
@@ -219,6 +219,10 @@ Three ways an eval's input measures something other than the skill:
   With the guide text in both arms the result was 10/15 without and 14/15
   with the skill. The drop to 12/15 had measured the missing page, not the
   skill.
+- **The prompt shows what the agent had to look for.** A rule such as "search
+  the tickets first" cannot be measured with a prompt that quotes the ticket,
+  because the model only has to read it. Describe the situation without the
+  record, and let the assertions check that the answer goes to look for it.
 - **The fixture's metadata carries the answer.** An agent eval that hands
   the agent a repository or a pull request also hands it the commit
   messages, the branch name, the pull request title and the file names. Give
@@ -228,6 +232,23 @@ Three ways an eval's input measures something other than the skill:
   pull request carried the case title, and the title named the defect the
   reviewer had to find. A pilot run on a small model exposed it before the
   full run.
+
+- **The operator's own rules answer in both arms.** `claude -p` loads the
+  `CLAUDE.md` files, plugins and hooks of the person who runs it. A rule there
+  that says the same as the skill hides the effect of the skill.
+  `run-ab-evals.sh` passes `--safe-mode`, which keeps them out. Measured on
+  2026-12-29 (`lf-session-supervision`, two evals, three samples): 3 of 6
+  baseline answers used words from the operator's rules, and 0 of 6 with
+  `--safe-mode`. Results from the runner of `skill-repo` 5.4.0 or older were
+  measured without the flag, so they can show too small an effect. Measure
+  again before you compare them with a newer result. The version in a result is
+  the one of the measured skill. The runner is `provenance.runner_commit` in
+  `ab-results.json`, and a result without this field is an old one.
+  A harness of your own that passes the skill text with
+  `--append-system-prompt` needs the flag too. A harness that loads the skill
+  itself must not use it, because the flag switches off that skill as well.
+  Load the skill with `--plugin-dir` there, pass `--setting-sources ""`, and
+  set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
 
 ### Fact and trigger ownership
 

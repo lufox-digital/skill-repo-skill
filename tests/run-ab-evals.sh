@@ -55,6 +55,8 @@ with_skill=""
 prev=""
 for arg in "$@"; do
     [ "$arg" = "--version" ] && { echo "9.9.9 (Claude Code test stub)"; exit 0; }
+    [ "$arg" = "--help" ] && [ -n "${STUB_BROKEN:-}" ] && exit 1
+    [ "$arg" = "--help" ] && { echo "  ${STUB_HELP_FLAG:---safe-mode}   Start with all customizations disabled"; exit 0; }
     if [ "$prev" = "--append-system-prompt" ]; then
         case "$arg" in *"nonroot USER"*) with_skill=1 ;; esac
     fi
@@ -68,7 +70,7 @@ done
 # produced a line carrying a flag without its CALL prefix and a count that
 # disagreed with itself between two runs.
 record="CALL"
-for a in "$@"; do case "$a" in --strict-mcp-config|--mcp-config|--tools) record="$record $a" ;; esac; done
+for a in "$@"; do case "$a" in --strict-mcp-config|--mcp-config|--tools|--safe-mode) record="$record $a" ;; esac; done
 printf '%s\n' "$record" >> "${STUB_CALL_LOG:-/dev/null}"
 
 prompt="${*: -1}"
@@ -228,15 +230,6 @@ check "--require-delta fails on an eval without a discriminating check" 1 "$?"
 run_runner clean.json --no-llm --require-delta --samples=2 >/dev/null 2>&1
 check "--require-delta passes when every eval discriminates" 0 "$?"
 
-# --- The measurement is isolated from the operator's environment -------------
-# Every completion call must carry the flags that keep configured MCP servers
-# out of the run; without them the two arms differ in more than the skill.
-total_calls=$(grep -c '^CALL' "$WORK/calls.log" 2>/dev/null || echo 0)
-isolated_calls=$(grep -c 'strict-mcp-config' "$WORK/calls.log" 2>/dev/null || echo 0)
-check "every completion call carries the MCP isolation flags" "$total_calls" "$isolated_calls"
-check "the run actually called the stub" "yes" \
-    "$([[ "${total_calls:-0}" -gt 0 ]] && echo yes || echo no)"
-
 # --- must_not is graded inverted --------------------------------------------
 out=$(run_runner negative.json --no-llm)
 contains "a must_not assertion passes the arm that lacks the pattern" \
@@ -254,6 +247,18 @@ check "an LLM-only run is not reported as evidence-free" "[]" \
     "$(results_json "$NO_DELTA_PATH")"
 check "llm grading is recorded in provenance" "True" \
     "$(results_json "['provenance']['llm_grading']")"
+
+# --- The measurement is isolated from the operator's environment -------------
+# Every completion call must carry the flags that keep configured MCP servers
+# out of the run; without them the two arms differ in more than the skill. This
+# stands after the graded run, so that the log holds calls of the judge too.
+total_calls=$(grep -c '^CALL' "$WORK/calls.log" 2>/dev/null || echo 0)
+isolated_calls=$(grep -c 'strict-mcp-config' "$WORK/calls.log" 2>/dev/null || echo 0)
+check "every completion call carries the MCP isolation flags" "$total_calls" "$isolated_calls"
+check "every call keeps the operator's own rules out" "$total_calls" \
+    "$(grep -c -- '--safe-mode' "$WORK/calls.log" 2>/dev/null || echo 0)"
+check "the run actually called the stub" "yes" \
+    "$([[ "${total_calls:-0}" -gt 0 ]] && echo yes || echo no)"
 
 # --- A non-answer is unknown, not evidence-free ------------------------------
 # The CLI writes a limit or API error into the same file an answer would go to.
@@ -390,7 +395,8 @@ contains "a pattern starting with a dash is matched as a pattern" \
 
 # --- Help and unknown arguments start no run ---------------------------------
 # An unrecognised argument used to be ignored, so `--help` started a full run
-# of paid model calls. Both must exit before the first call.
+# of paid model calls. Both must exit before the first call, and so must a run
+# with a CLI that cannot keep the operator's own rules out.
 calls_before=$(grep -c '^CALL' "$WORK/calls.log" 2>/dev/null || echo 0)
 rm -rf "$WORK/repo/scripts/ab-results"
 out=$(run_runner mixed.json --help)
@@ -400,9 +406,14 @@ contains "--help prints the usage line" "Usage: ./scripts/run-ab-evals.sh" "$out
 check "--help prints no SPDX notice" no "$(grep -qF 'SPDX-' <<<"$out" && echo yes || echo no)"
 run_runner mixed.json --no-lmm >/dev/null 2>&1
 check "an unknown argument exits 2" 2 "$?"
-check "neither calls the model" "$calls_before" \
+STUB_HELP_FLAG=--other-flag run_runner mixed.json --no-llm >/dev/null 2>&1
+check "a claude without --safe-mode exits 2" 2 "$?"
+out=$(STUB_BROKEN=1 run_runner mixed.json --no-llm)
+check "a claude that does not start exits 2" 2 "$?"
+contains "and the message names the installation" "check the installation and PATH" "$out"
+check "none of them calls the model" "$calls_before" \
     "$(grep -c '^CALL' "$WORK/calls.log" 2>/dev/null || echo 0)"
-check "neither writes results" no \
+check "none of them writes results" no \
     "$([[ -e "$WORK/repo/scripts/ab-results" ]] && echo yes || echo no)"
 
 echo ""

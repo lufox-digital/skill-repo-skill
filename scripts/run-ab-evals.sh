@@ -131,6 +131,17 @@ except Exception:
 }
 SKILL_VERSION=$(skill_version_of "$(cd "$(dirname "$SKILL_FILE")" && pwd)")
 
+# The answers of a CLI without this flag are empty, because each call fails on an
+# unknown option and the runner discards stderr.
+if ! claude_help=$(claude --help 2>/dev/null); then
+    echo "claude is missing or does not start: check the installation and PATH" >&2
+    exit 2
+fi
+if ! grep -q -- '--safe-mode' <<<"$claude_help"; then
+    echo "claude has no --safe-mode, which keeps the operator's own rules out of both arms: update Claude Code" >&2
+    exit 2
+fi
+
 # Every read of the eval set goes through this helper. The eval set may come
 # from another repository (the scheduled sweep clones catalog skills), so the
 # path, the index and the field name reach Python as arguments and never
@@ -227,9 +238,12 @@ run_single() {
     prompt=$(get_eval_field "$idx" "prompt")
     output_file="$(sample_file "$name" "$mode" "$sample")"
 
-    # Two isolation steps, both added after a run showed the arms differing in
+    # Three isolation steps, each added after a run showed the arms answering from
     # something other than the skill:
     #
+    #   * --safe-mode keeps out the CLAUDE.md files, plugins, skills and hooks of
+    #     the operator. Without it, 3 of 6 baseline answers quoted the operator's
+    #     own rules, which can say the same as the skill under test.
     #   * --tools "" drops the built-in tools but NOT the MCP servers the
     #     operator happens to have configured. On a workstation with
     #     Gmail/Drive servers attached, answers were about which tools existed
@@ -252,6 +266,7 @@ $NO_TOOLS_NOTE"
 
     timeout 90 claude -p \
         --no-session-persistence \
+        --safe-mode \
         --disable-slash-commands \
         --tools "" \
         --mcp-config '{"mcpServers":{}}' \
@@ -328,6 +343,7 @@ Format: one line per expectation, e.g.:
 
     timeout 60 claude -p \
         --no-session-persistence \
+        --safe-mode \
         --disable-slash-commands \
         --tools "" \
         --mcp-config '{"mcpServers":{}}' \
