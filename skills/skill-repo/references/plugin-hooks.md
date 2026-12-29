@@ -180,8 +180,9 @@ script started by the hook runs.
 ## Keep the tests of a hook out of the real temporary directory
 
 A test that imports the hook cannot redirect it with `TMPDIR`: `tempfile.gettempdir()`
-keeps its first answer. Set `tempfile.tempdir` to a directory of the test and set it back
-to `None` afterwards. Otherwise a marker file of the test in `/tmp` silences the real hook,
+keeps its first answer. Set `tempfile.tempdir` to a directory of the test before you import
+the hook, because a hook can compute its path at the import. Keep the old value, and restore
+it in the cleanup, also after a failure. Otherwise a marker file of the test in `/tmp` silences the real hook,
 or the other way round.
 
 ## Verify live, not only in unit tests
