@@ -262,6 +262,7 @@ export TMPDIR="$outer/tmp" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=example.outer GIT
 - `agent-evidence.py`: captured ATIF/Claude evidence, completion and failure paths, Unicode, artifact integrity and path confinement.
 - `validate-evals.sh`, `run-ab-evals.sh`: the eval validator on the three eval formats, and the A/B runner's provenance, sampling, gates and argument handling.
 - `fleet-release.sh`, `roll-changelog.sh`, `migrate-licensing.sh`, `release-archive-layout.sh`: the fleet release driver offline, the changelog roll, the licensing migration on throwaway repositories, and the archive layout and contents `release.yml` builds.
+- `review-bump-pr.py`: the review of a bump PR on real repositories with a fake `gh` and `glab`: equal bumps, each other change, a forgotten changelog roll, the states that give no result, and git settings of the user that must have no influence.
 - `usage-text.sh`, `pre-commit-hooks.sh`, `audit-skills.sh`: `--help` output of the shipped scripts, when the `validate-skill` hook runs, and `scripts/audit-skills.sh`.
 - `run-hook.sh`: the entry point of the pre-commit hooks: the script from `main`, the fallback to the pinned copy, and a commit in a linked worktree.
 - `validate-python-lint.sh`: the "Python lint" step of `validate.yml` on fixture repositories, including the ty type check and its exclusion of `.skill-repo-tools`.
