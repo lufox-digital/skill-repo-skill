@@ -975,7 +975,21 @@ sha256sum --check SHA256SUMS.txt
 
 If verification fails:
 
-Releases made before the organisation rename (2026-12-04) are signed with the identity `https://github.com/netresearch/…`. Do not widen the regex to the old name: `netresearch` is now another organisation. Verify such a release with `gh attestation verify <file> --owner netresearch --format json` and check that `.[].verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier` is `151247`, the immutable ID of our organisation (derived from the sigstore-go source, not yet tried on a real release).
+Releases made before the organisation rename (2026-12-04) are signed with the identity `https://github.com/netresearch/…`. Do not widen the regex to the old name. Verify such a release against the immutable ID of our organisation (`151247`) and a signing time before the rename instead (tested on 2026-12-28 with gh 2.108.0 on `SHA256SUMS.txt` of skill-repo-skill v4.4.0):
+
+```bash
+set -o pipefail
+FILE=SHA256SUMS.txt   # or an archive of the release
+gh attestation download "$FILE" --owner lufox-digital
+BUNDLE=$(ls sha256?"$(sha256sum "$FILE" | cut -d' ' -f1)".jsonl)   # the download wrote this file; ? is a colon, on Windows a dash
+TZ=UTC gh attestation verify "$FILE" \
+  --bundle "$BUNDLE" --repo netresearch/<repo-name> --format json \
+  --signer-workflow netresearch/skill-repo-skill/.github/workflows/release.yml \
+  | jq -e 'length > 0 and all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247"
+      and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
+```
+
+The file is ours when the last command prints `true` and exits 0. For `SHA256SUMS.txt`, then run `sha256sum --check --ignore-missing SHA256SUMS.txt` in the directory with the archives: it checks each archive that is there. Without `--bundle`, `gh` does not find the attestation.
 
 - `gh attestation verify` returns `Error: verifying with issuer "sigstore.dev"` when `--signer-workflow` is missing: `--repo` then also constrains the signer, and the signer is `skill-repo-skill`, not the consumer. Measured with gh 2.101.0 on github-release-skill v1.1.0 and v1.2.0; both pass with the flag, and a random file then fails with HTTP 404.
 - `gh attestation verify` returns `error: no attestations found` when `--repo` is wrong (or when the release predates this workflow).
