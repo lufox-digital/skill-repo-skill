@@ -186,6 +186,10 @@ Nicht ausführbare `.py`-Dateien sind Module, die ein anderes Skript per Pfad l�
 
 Ein Diagnose-Skript, das fehlende Abhängigkeiten melden soll, deklariert keine, deren Installation auf genau diesen Hosts scheitern kann: Pakete ohne Wheel für die Ziel-Plattform, die uv aus den Quellen baut. Mit so einer Abhängigkeit im eigenen Block baut uv sie vor dem Start: `matrix-doctor.py` brach auf Python 3.13 ohne libolm im Build von `python-olm` ab und gab keinen einzigen Befund aus, obwohl es genau diesen Zustand melden sollte. Ob die anderen Skripte ihre Umgebung bekommen, prüft es in einem Unterprozess, etwa mit `uv run --no-project --python ">=3.11" --with "<paket>" python -c "<probe>"`, und meldet den Fehler von uv als Befund. Reine Python-Wheels (`py3-none-any`) oder abi3-Wheels für alle Ziel-Plattformen darf es deklarieren, wenn es sie selbst benutzt.
 
+Ein Skript, das über eine Bibliothek einen Zustand auf die Platte schreibt, nennt deren Version im Block, etwa `dependencies = ["matrix-nio[e2e]>=0.25,<0.26"]`. Ohne Angabe löst uv die Version je Umgebung neu auf, und eine neuere kann ein anderes Speicherformat haben. Der Fehler nennt dann den Speicher und nicht die Version: matrix-nio 0.26 las den Speicher von 0.25 nicht und meldete `BAD_ACCOUNT_KEY`. `--refresh` behebt das nicht, `uv run --with "<paket><version>"` schon.
+
+In einer Testdatei steht `unittest.main()` ganz am Ende. Eine Testklasse hinter `if __name__ == "__main__": unittest.main()` läuft bei `uv run test_x.py` nicht mit, während `python -m unittest discover -s tests` sie findet. `python -m unittest tests.test_x` ohne `tests/__init__.py` endet mit `ModuleNotFoundError`, sobald ein installiertes Paket ebenfalls `tests` heißt; `discover -s tests -p test_x.py` hängt nicht davon ab. Darum zählt die Zahl hinter `Ran`, nicht nur der Exit-Code.
+
 `validate-skill.sh` meldet als Fehler (bis zur Umstellung der Flotte am 2026-10-25 als Warnung):
 
 - jedes ausführbare `scripts/*.py` eines Skills ohne `requires-python` mit mindestens 3.11, und ebenso jedes Root-`scripts/*.py` oder `hooks/*.py`, das `hooks/hooks.json` nennt; ein Hook startet es bei jedem passenden Tool-Aufruf,
