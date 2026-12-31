@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: Lufox Digital GmbH
+
+# Reusable workflow: runs the Rector config template that a skill ships with the
+# newest Rector. A Rector release can remove or empty a set that the template
+# names, and each project that copied the template then gets an error or a run
+# without rules. scripts/check-rector-template.sh makes the test project and
+# judges the run.
+#
+# Called on a schedule, because the release of Rector changes nothing in the
+# calling repository:
+#
+#   uses: lufox-digital/skill-repo-skill/.github/workflows/rector-template.yml@main
+name: Rector Template
+
+on:
+  workflow_call:
+    inputs:
+      template:
+        description: "Path of the shipped rector.php, relative to the repo root."
+        required: true
+        type: string
+      target:
+        description: >-
+          Path of the config in the test project. A template that reaches the
+          project through __DIR__ . '/../../' needs the place it is made for,
+          for example Build/rector/rector.php.
+        required: false
+        type: string
+        default: rector.php
+      packages:
+        description: >-
+          Composer packages to install, separated by spaces. They get no version
+          limit: Composer takes the newest versions that fit together.
+        required: false
+        type: string
+        default: "rector/rector ssch/typo3-rector"
+      php-version:
+        description: "PHP version that runs Composer and Rector."
+        required: false
+        type: string
+        default: "8.5"
+
+permissions:
+  contents: read
+
+jobs:
+  rector-template:
+    name: Rector Template
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout template check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lufox-digital/skill-repo-skill
+          ref: main
+          path: .skill-repo-tools
+          persist-credentials: false
+          sparse-checkout: scripts/check-rector-template.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: none
+
+      - name: Run the template with the newest Rector
+        # As in validate.yml, a run in skill-repo-skill itself takes the script
+        # under test. GITHUB_REPOSITORY is the caller's repository.
+        env:
+          TEMPLATE: ${{ inputs.template }}
+          TARGET: ${{ inputs.target }}
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          case "$GITHUB_REPOSITORY" in
+            lufox-digital/skill-repo-skill | netresearch/skill-repo-skill)
+              script=scripts/check-rector-template.sh
+              ;;
+            *)
+              script=.skill-repo-tools/scripts/check-rector-template.sh
+              ;;
+          esac
+          bash "$script" "$TEMPLATE" "$TARGET" "$PACKAGES"
