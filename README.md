@@ -194,7 +194,8 @@ skill-repo-skill/
 ├── .github/workflows/             # validate, release, pr-quality,
 │                                  # harness-verify, eval-validate,
 │                                  # validate-agents, dependency-audit,
-│                                  # npm-pack-smoke, ci-python
+│                                  # npm-pack-smoke, ci-python,
+│                                  # rector-template
 │                                  # (auto-merge delegates to netresearch/.github)
 ├── docs/
 │   ├── ARCHITECTURE.md
@@ -268,6 +269,7 @@ export TMPDIR="$outer/tmp" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=example.outer GIT
 - `validate-python-lint.sh`: the "Python lint" step of `validate.yml` on fixture repositories, including the ty type check and its exclusion of `.skill-repo-tools`.
 - `claude-plugin-validate-step.sh`: the "Claude plugin validation" step of `validate.yml` on fixture repositories: which pull requests run it, and that its verdict fails the step.
 - `tests-workflow.sh`: the shell steps of `tests.yml` on fixture repositories: what it counts, which tests it finds, `require_tests`, and the outer repository around the test legs.
+- `rector-template.sh`: how `scripts/check-rector-template.sh` judges a Rector run, with stand-ins for Composer and Rector, and which copy of it `rector-template.yml` runs.
 - `workflow-triggers.py`: the events on which `tests.yml`, `validate.yml` and `eval-validate.yml` run or skip, in this repository and in the caller template, and which copy of the validator `validate.yml` runs.
 
 Each file prints a `FAIL` line naming each check that did not hold, ends with a summary line (except `audit-skills.sh`, whose failure output is its `FAIL` lines), and exits non-zero on any failure. The loop above runs every file and returns non-zero if any of them failed. Some files also print a line for each passing check (`ok`, `PASS` or `[OK]`).
@@ -280,7 +282,7 @@ In CI, every push to `main`, every pull request and every merge group runs Skill
 
 - **Shipped package:** `composer.json` requires `netresearch/composer-agent-skill-plugin`, which registers the skill in a PHP project; `package.json` declares `@netresearch/agent-skill-coordinator` as a peer dependency for the same job in Node projects. Neither has a lock file: a skill package pins nothing for its consumers (see [AGENTS.md](AGENTS.md)).
 - **Scripts:** Bash, Python 3.11+ standard library, Git and `jq`; the pre-commit hooks load the check scripts with `curl` and run the pinned copy without it; PyYAML is optional for `validate-skill.sh`; the fleet driver needs `gh`; `scripts/run-ab-evals.sh` needs the `claude` CLI. None is installed by this repository.
-- **CI tools:** third-party GitHub Actions are pinned to commit SHAs. `validate.yml` downloads the newest ShellCheck release and compares it with the SHA-256 that the GitHub API names for the file, and runs `pyyaml` 6.0.3 through `uv`; `ruff` and `ty` run unpinned, at their newest release. For a pull request that changes `.claude-plugin/plugin.json` or `hooks/hooks.json`, it also installs the newest `@anthropic-ai/claude-code` from npm. bandit and pip-audit are installed with `--require-hashes` from `.github/requirements/*.txt`, compiled from the matching `*.in` file with the `uv pip compile --generate-hashes` command in each file's header. Pre-commit hooks are pinned by `rev:` in `.pre-commit-config.yaml`. `ab-evals-schedule.yml` installs `@anthropic-ai/claude-code` at a fixed version.
+- **CI tools:** third-party GitHub Actions are pinned to commit SHAs. `validate.yml` downloads the newest ShellCheck release and compares it with the SHA-256 that the GitHub API names for the file, and runs `pyyaml` 6.0.3 through `uv`; `ruff` and `ty` run unpinned, at their newest release. For a pull request that changes `.claude-plugin/plugin.json` or `hooks/hooks.json`, it also installs the newest `@anthropic-ai/claude-code` from npm. `rector-template.yml` installs the newest `rector/rector` and `ssch/typo3-rector`, or the packages its caller names, from Packagist, because it tests a template against new releases. bandit and pip-audit are installed with `--require-hashes` from `.github/requirements/*.txt`, compiled from the matching `*.in` file with the `uv pip compile --generate-hashes` command in each file's header. Pre-commit hooks are pinned by `rev:` in `.pre-commit-config.yaml`. `ab-evals-schedule.yml` installs `@anthropic-ai/claude-code` at a fixed version.
 - **Tracking and updates:** Renovate (`renovate.json`: `config:recommended`, pre-commit hooks enabled, the `pip-compile` manager for `.github/requirements/*.txt`, which re-runs each file's header command and so also picks up new transitive dependencies) opens update pull requests; `auto-merge-deps.yml` hands them to the organisation's auto-merge workflow, which merges them after their checks pass. That manager only reads a header of the form `--option=value` that names the `.in` file, so keep it in that shape. The `pyyaml` and `claude-code` pins have no Renovate rule and are updated by hand.
 - **Selection:** a new dependency is added in a pull request that changes the manifest or workflow that uses it, and is reviewed there, including its licence against the organisation policy below. Dependency review and Composer Audit run on that pull request (see below).
 

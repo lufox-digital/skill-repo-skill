@@ -29,6 +29,7 @@ This repository (`lufox-digital/skill-repo-skill`) defines the standard structur
 | `skills/skill-repo/scripts/validate-skill.sh` | Validates skill repo structure, licensing, metadata consistency |
 | `skills/skill-repo/scripts/migrate-licensing.sh` | Migrates repos from single LICENSE to split licensing |
 | `skills/skill-repo/scripts/sync-plugin-manifest.sh` | Projects `plugin.json` into `.claude-plugin/plugin.json` (`--check` in CI) |
+| `scripts/check-rector-template.sh` | Runs a shipped Rector config template with the newest Rector; `rector-template.yml` calls it, regressions in `tests/rector-template.sh` |
 | `skills/skill-repo/templates/` | Templates for new skill repos (README, licenses, workflows, composer.json) |
 | `.envrc` | Installs the hooks of `.pre-commit-config.yaml` for direnv users |
 | `docs/SECURITY-ASSURANCE.md` | Security assurance case: what the scripts and reusable workflows guarantee, and what they do not |
