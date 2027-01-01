@@ -260,6 +260,7 @@ export TMPDIR="$outer/tmp" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=example.outer GIT
 ```
 
 - `validate-skill.sh`, `validate-skill-architecture.sh`, `portable-manifest.sh`, `mechanical-coverage.sh`: the validator's verdicts (frontmatter parsing on both parser paths, multi-skill discovery, size budgets, dangling paths, `allowed-tools`, README install lines, release path, script-test lookup, `plugin.json`) and `sync-plugin-manifest.sh`, `bump-version.sh`, `check-version-parity.sh`.
+- `check-before-push.sh`: the exit codes of `check-before-push.sh`, and that it runs the commands of `validate.yml`.
 - `agent-evidence.py`: captured ATIF/Claude evidence, completion and failure paths, Unicode, artifact integrity and path confinement.
 - `validate-evals.sh`, `run-ab-evals.sh`: the eval validator on the three eval formats, and the A/B runner's provenance, sampling, gates and argument handling.
 - `fleet-release.sh`, `roll-changelog.sh`, `migrate-licensing.sh`, `release-archive-layout.sh`: the fleet release driver offline, the changelog roll, the licensing migration on throwaway repositories, and the archive layout and contents `release.yml` builds.
