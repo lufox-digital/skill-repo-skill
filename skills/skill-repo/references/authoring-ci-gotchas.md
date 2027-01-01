@@ -3,10 +3,13 @@
 
 # Authoring & CI Gotchas
 
+> `${CLAUDE_SKILL_DIR}` is a placeholder in this file: Claude Code replaces it only in `SKILL.md`, and the shell does not set it. Before you run a command or open a path from this file, replace it with the absolute path of the directory that holds this skill's `SKILL.md`. Claude Code prints that path as "Base directory for this skill" when the skill loads.
+
 ## Contents
 
 - Word-budget-first authoring
 - macOS / BSD portability for shell **and** test scripts
+- Before the push: ruff, ty and markdownlint in their newest versions
 - Lint without dirtying the worktree
 - "Skill Validation" can run more than once — wait for all of it
 - Installing the Claude Code CLI with `--ignore-scripts`
@@ -87,6 +90,30 @@ or use `perl -i -pe`. This complements the portability notes already in `SKILL.m
 (`grep -E` not `-P`; `bash` shebangs not `zsh`; `[[ ]]` conditionals). If the CI matrix
 ever drops macOS these become Linux-only conveniences again — verify the matrix before
 relying on a GNU-ism.
+
+## Before the push: ruff, ty and markdownlint in their newest versions
+
+The shared `validate.yml` runs ruff and ty in their newest release. The hooks of
+`.pre-commit-config.yaml` pin their versions, and a repository without that file runs
+nothing at commit time. So a commit can look clean here and turn the pipeline red on a
+line length, on the format or on the documented start of a Python script. Run this in the
+checkout before each push:
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/scripts/check-before-push.sh"
+```
+
+- **Exit 0:** every check passed.
+- **Exit 1:** the line `FINDINGS:` names the checks that found something. Repair it. A
+  finding of markdownlint in a file that you did not change can be older and leave the pipeline
+  green: the script reads every Markdown file, possibly in a newer version, and the workflow
+  reads the root directory and what the configuration names.
+- **Exit 2:** the line `DID NOT RUN:` names a check without a result, for example without
+  network, or `ERROR:` names a wrong call. That is no pass. A line `FINDINGS:` can stand there too.
+
+It does not replace the commit hooks and the pipeline. ShellCheck, yamllint, actionlint, the
+JSON syntax, `composer validate`, the comparison of the versions, the checkpoint schema and the
+validation of the Claude plugin run only there.
 
 ## 3. Lint without dirtying the worktree
 

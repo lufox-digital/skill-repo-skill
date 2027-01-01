@@ -123,6 +123,17 @@ then run `finish`:
   by its own rules whether `finish` runs at all.
 - With neither, `finish` merges without a review.
 
+**Merge more than two bumps in parallel, then run `finish` for the tags.** `finish`
+merges one repo after another, so each one waits for the checks of the one before.
+Once every PR is reviewed, write one line `OWNER/REPO NUMBER SHA` per PR into a file, SHA
+being the commit that you reviewed, and run `pr-sweep.sh FILE` of the `git-workflow` skill.
+It merges each PR at that commit only, and stops when another one was pushed. When all of
+them have merged, run `finish`: it takes a merged PR as merged and goes on with the parity
+check, the tag and the Release. The price: three checks that `finish` makes before a merge come
+after it then. Did a shipped file or a CI file change after the survey? Does an open PR take
+back what the release ships? Does the bump change only what a bump may? When one of them
+fails, the version is on the default branch already, without a tag.
+
 For the review of a bump itself, run:
 
 ```bash
@@ -282,7 +293,7 @@ Read the status in `claude plugin list` too, not only the version. A status othe
 
 ## Choosing the version step
 
-A skill repository's public surface is how its skills, commands, scripts and hooks are invoked, what they return, and what each distribution channel delivers. Read the step from what a consumer of the last release would notice, never from the commit subjects: list the shipped files with `git diff --name-only <last tag> origin/<default branch>`, then read the content diff of every `SKILL.md` frontmatter, `plugin.json`, `commands/` file and script among them, because a skill renamed in its frontmatter keeps its path. When one release mixes changes, the highest step wins. Changes made to one skill in the same working session are released together, with one bump after the last of them, not one bump per iteration: each bump is a PR, a tag and a release run, and consumers see one update instead of several. The table spells out the promise every 1.0.0 seeds into the CHANGELOG (`FR_STABILIZE_ENTRY` in `fleet-release-common.sh`).
+A skill repository's public surface is how its skills, commands, scripts and hooks are invoked, what they return, and what each distribution channel delivers. Read the step from what a consumer of the last release would notice, never from the commit subjects: list the shipped files with `git diff --name-only <last tag> origin/<default branch>`, then read the content diff of every `SKILL.md` frontmatter, `plugin.json`, `commands/` file and script among them, because a skill renamed in its frontmatter keeps its path. When scripts or hooks changed, the manifest names them in the notes of the row and asks whether an exit code, an option, an output format or a hook decision changed its meaning. Answer that before you propose a version number. When one release mixes changes, the highest step wins. Changes made to one skill in the same working session are released together, with one bump after the last of them, not one bump per iteration: each bump is a PR, a tag and a release run, and consumers see one update instead of several. The table spells out the promise every 1.0.0 seeds into the CHANGELOG (`FR_STABILIZE_ENTRY` in `fleet-release-common.sh`).
 
 | Change since the last tag | Step | A consumer of the last release… |
 |---|---|---|

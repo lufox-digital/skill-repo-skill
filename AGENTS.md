@@ -27,6 +27,7 @@ This repository (`lufox-digital/skill-repo-skill`) defines the standard structur
 | `.github/workflows/` | Reusable workflows consumed by other skill repos plus this repo's own CI. Canonical inventory in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#reusable-ci-workflows). Auto-merge for Dependabot/Renovate is delegated to `lufox-digital/.github` via a thin local caller — NOT hosted here. |
 | `skills/skill-repo/scripts/validate-agent-evidence.py` | Validates captured ATIF/Claude runs against `references/agent-evidence.md`; regressions in `tests/agent-evidence.py` |
 | `skills/skill-repo/scripts/validate-skill.sh` | Validates skill repo structure, licensing, metadata consistency |
+| `skills/skill-repo/scripts/check-before-push.sh` | Runs the text and format checks of `validate.yml` on a checkout before a push; `tests/check-before-push.sh` compares its commands with that workflow |
 | `skills/skill-repo/scripts/migrate-licensing.sh` | Migrates repos from single LICENSE to split licensing |
 | `skills/skill-repo/scripts/sync-plugin-manifest.sh` | Projects `plugin.json` into `.claude-plugin/plugin.json` (`--check` in CI) |
 | `scripts/check-rector-template.sh` | Runs a shipped Rector config template with the newest Rector; `rector-template.yml` calls it, regressions in `tests/rector-template.sh` |
@@ -39,6 +40,7 @@ This repository (`lufox-digital/skill-repo-skill`) defines the standard structur
 | Task | Command | ~Time |
 |------|---------|-------|
 | Validate skill structure | `bash skills/skill-repo/scripts/validate-skill.sh` | ~5s |
+| Before a push | `bash skills/skill-repo/scripts/check-before-push.sh` (validator, markdownlint, ruff, ty) | ~10s |
 | Lint (all) | Runs via reusable workflow `.github/workflows/validate.yml` | CI only |
 | ShellCheck | `shellcheck scripts/*.sh skills/skill-repo/scripts/*.sh` | ~3s |
 

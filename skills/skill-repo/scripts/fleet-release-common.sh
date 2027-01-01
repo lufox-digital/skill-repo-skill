@@ -661,7 +661,8 @@ fr_manifest() {
         # reads the host and now finds repos nobody has cloned yet. Say so
         # here, before the approval, not as a FAIL after it.
         checkout=$(fr_checkout_state "$(jq -r '.repo' <<< "$row")")
-        jq -r --arg cls "$cls" --arg checkout "$checkout" --arg base "$FR_BASE_DIR" "$FR_JQ_VPARSE"'
+        jq -r --arg cls "$cls" --arg checkout "$checkout" --arg base "$FR_BASE_DIR" \
+            --arg unshipped "$FR_NOT_SHIPPED_RE" "$FR_JQ_VPARSE"'
             def ordash: if . == null or . == "" then "—" else . end;
             [ .repo,
               $cls,
@@ -710,6 +711,14 @@ fr_manifest() {
                         else "the checkout at \($base)/\(.repo) has another origin — bump and finish refuse it"
                         end)
                   else empty end),
+                 # The version step is read before the version is chosen, not
+                 # after the approval: a changed exit code is no fix.
+                 ([(.files // [])[] | select(test("(^|/)(scripts|hooks)/") and (test($unshipped) | not))] as $run
+                  | if ($cls | IN("BUMP", "OWN-PR-OPEN")) and ($run | length) > 0
+                    then "scripts or hooks changed: " + ($run[:5] | join(", ") | gsub("\\|"; "¦"))
+                         + (if ($run | length) > 5 then ", …" else "" end)
+                         + " — did an exit code, an option, an output format or a hook decision change its meaning? Then the first number of the version rises (below 1.0.0 the second)"
+                    else empty end),
                  (if $cls == "BUMP" and (.changelog_unreleased // "") == "empty"
                   then "CHANGELOG [Unreleased] is empty — write the release entries before the bump phase, or its roll fails on exactly this"
                   else empty end),
