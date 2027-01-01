@@ -16,6 +16,7 @@ their files, not their truth. See references/agent-evidence.md for the contract.
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -368,6 +369,228 @@ def evaluate(record, root):
     return result
 
 
+CATEGORIES = {"positive", "negative", "regression", "exceptional"}
+
+
+def manifest(spec):
+    require(
+        spec["schema_version"] == 1
+        and nonempty(spec["skill"])
+        and nonempty(spec["change"]),
+        "invalid manifest",
+    )
+    cases = spec["cases"]
+    require(isinstance(cases, list) and cases, "missing cases")
+    ids = set()
+    covered = set()
+    for case in cases:
+        require(
+            nonempty(case["id"])
+            and case["id"] not in ids
+            and case["category"] in CATEGORIES,
+            "invalid case",
+        )
+        ids.add(case["id"])
+        covered.add(case["category"])
+    for category in CATEGORIES - covered:
+        require(
+            nonempty(spec.get("justifications", {}).get(category)),
+            f"missing {category}",
+        )
+    return {"structural": "valid", "behavior": "unmeasured"}
+
+
+def experiment(spec, root):
+    """Compare captured, independently graded holdout trials, never disable controls."""
+    import math
+
+    groups = {}
+    ids = set()
+    controls = spec["mandatory_controls"]
+    require(
+        isinstance(controls, list) and controls and all(nonempty(x) for x in controls),
+        "list mandatory controls",
+    )
+    tasks = {}
+    for trial in spec["trials"]:
+        ref = trial["record"]
+        record = json.loads(artifact(ref, root))
+        result = evaluate(record, (root / ref["path"]).resolve().parent)
+        require(
+            record["evaluation"] == "task" and record["split"] == "holdout",
+            "independent holdout required",
+        )
+        require(result["run_id"] not in ids, "duplicate trial")
+        ids.add(result["run_id"])
+        require(
+            isinstance(trial["active_controls"], list)
+            and set(controls) <= set(trial["active_controls"]),
+            "control missing",
+        )
+        require(
+            result["arm"] != "without"
+            or (
+                spec["optional"] is True and record["expected"]["skill"] not in controls
+            ),
+            "required skill",
+        )
+        prov = result["provenance"]
+        key = (
+            result["arm"],
+            trial["provider"],
+            prov["model"],
+            prov["skill_revision"],
+            prov["harness"],
+            prov["effort"],
+            prov["tool_environment"],
+        )
+        case = (record["case_id"], prov["task_revision"])
+        counts = tasks.setdefault(key, {})
+        counts[case] = counts.get(case, 0) + 1
+        group = groups.setdefault(
+            key,
+            {"trials": 0, "passed": 0, "incomplete": 0, "cost_usd": 0, "seconds": 0},
+        )
+        group["trials"] += 1
+        group["passed"] += int(result["verdict"] == "pass")
+        group["incomplete"] += int(result["verdict"] == "incomplete")
+        for field in ("cost_usd", "seconds"):
+            value = trial[field]
+            require(
+                type(value) in (float, int) and math.isfinite(value) and value >= 0,
+                "invalid measurement",
+            )
+            group[field] += value
+    require(
+        len(groups) >= 2
+        and all(counts == next(iter(tasks.values())) for counts in tasks.values()),
+        "unbalanced trials",
+    )
+    return {
+        "groups": [dict(configuration=key, **groups[key]) for key in sorted(groups)],
+        "verdict": "incomplete"
+        if any(g["incomplete"] for g in groups.values())
+        else "measured",
+    }
+
+
+def suite_result(spec, root, repo):
+    """Regrade all four cases and compare the affected Git objects with HEAD."""
+    import os
+    import re
+
+    def git(*args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        return subprocess.check_output(
+            ["git", "--literal-pathspecs", "-C", str(repo), *args], env=env
+        )
+
+    require(
+        spec["schema_version"] == 1
+        and nonempty(spec["candidate"])
+        and nonempty(spec["harness"]),
+        "missing provenance",
+    )
+    base, tested = spec["base"], spec["tested"]
+    for rev in [base, tested]:
+        require(
+            isinstance(rev, str) and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", rev),
+            "full commit required",
+        )
+        require(
+            git("rev-parse", rev + "^{commit}").decode().strip() == rev,
+            "invalid commit",
+        )
+    head = git("rev-parse", "HEAD").decode().strip()
+    changed = (
+        git("diff", "--no-renames", "--name-only", "-z", base, tested)
+        .decode()
+        .split("\0")[:-1]
+    )
+    require(changed, "empty change")
+    deps = spec["dependencies"]
+    require(
+        isinstance(deps, list)
+        and all(
+            nonempty(p) and ".." not in Path(p).parts and not Path(p).is_absolute()
+            for p in deps
+        ),
+        "invalid dependency paths",
+    )
+    scope = sorted(set(changed + deps))
+
+    def tree(rev):
+        return git("ls-tree", "-rz", rev, "--", *scope)
+
+    for path in deps:
+        require(git("ls-tree", "-rz", tested, "--", path), "unknown prerequisite")
+    require(tree(tested) == tree(head), "stale evidence")
+    require(
+        not git("status", "--porcelain", "--untracked-files=all", "--", *scope),
+        "uncommitted changes in scope",
+    )
+    cases = spec["cases"]
+    require(
+        set(cases) == {"positive", "negative", "regression", "exceptional"},
+        "four case categories required",
+    )
+    results = {}
+    for category, ref in cases.items():
+        record = json.loads(artifact(ref, root))
+        result = evaluate(record, (root / ref["path"]).resolve().parent)
+        require(
+            record.get("category") == category
+            and record.get("candidate") == spec["candidate"]
+            and record.get("baseline") == base,
+            "wrong case binding",
+        )
+        require(result["provenance"]["harness"] == spec["harness"], "wrong harness")
+        require(
+            result["arm"] == "after" and result["split"] != "training",
+            "need validation or holdout",
+        )
+        require(
+            result["provenance"]["skill_revision"] == tested, "wrong skill revision"
+        )
+        require(record["expected"]["skill"] == spec["skill"], "wrong skill")
+        if category != "exceptional":
+            require(
+                record["expected"]["should_trigger"] == (category != "negative"),
+                "wrong routing expectation",
+            )
+        if category != "negative":
+            require(result["evaluation"] == "task", "independent outcome required")
+        results[category] = result
+    for field in ("case_id", "run_id"):
+        require(len({r[field] for r in results.values()}) == 4, "reused " + field)
+
+    def sha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    verdicts = {r["verdict"] for r in results.values()}
+    return {
+        "schema_version": 1,
+        "candidate": spec["candidate"],
+        "harness": spec["harness"],
+        "tested": tested,
+        "head": head,
+        "base": base,
+        "original": sha(tree(base)),
+        "scope": scope,
+        "installed": sha(tree(tested)),
+        "patch": sha(
+            git("diff", "--binary", "--no-ext-diff", "--no-textconv", base, tested)
+        ),
+        "suite": sha(json.dumps(spec, sort_keys=True).encode()),
+        "cases": results,
+        "verdict": "incomplete"
+        if "incomplete" in verdicts
+        else "fail"
+        if "fail" in verdicts
+        else "pass",
+    }
+
+
 def main():
     """Validate a run record confined to the current working directory."""
     parser = argparse.ArgumentParser(
@@ -376,16 +599,41 @@ def main():
     parser.add_argument(
         "record", type=Path, help="run record within cwd; artifacts resolve beside it"
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--manifest", action="store_true")
+    mode.add_argument("--experiment", action="store_true")
+    mode.add_argument(
+        "--suite-repo",
+        type=Path,
+        help="validate a change suite against this repository HEAD",
+    )
     args = parser.parse_args()
     try:
         root = Path.cwd().resolve()
         record_path = (root / args.record).resolve()
         if not record_path.is_relative_to(root):
             raise ValueError("record must remain inside the working directory")
-        result = evaluate(
-            json.loads(record_path.read_text(encoding="utf-8")), record_path.parent
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if args.manifest:
+            print(json.dumps(manifest(record)))
+            return 0
+        if args.experiment:
+            result = experiment(record, record_path.parent)
+            print(json.dumps(result))
+            return 2 if result["verdict"] == "incomplete" else 0
+        result = (
+            suite_result(record, record_path.parent, args.suite_repo)
+            if args.suite_repo
+            else evaluate(record, record_path.parent)
         )
-    except (ValueError, OSError, TypeError, KeyError) as exc:
+    except (
+        ValueError,
+        OSError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        subprocess.CalledProcessError,
+    ) as exc:
         print(
             json.dumps({"schema_version": 1, "verdict": "invalid", "error": str(exc)})
         )

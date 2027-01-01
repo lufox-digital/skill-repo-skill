@@ -124,3 +124,7 @@ Named here so they are findable, all in `${CLAUDE_SKILL_DIR}/scripts/`: `bump-ve
 ---
 
 > **Contributing:** <https://github.com/lufox-digital/skill-repo-skill>
+
+For behavioral changes use the change suites and holdout comparison modes
+of validate-agent-evidence.py in [agent evidence](references/agent-evidence.md).
+Verify the integrated checkout again before reporting adoption.

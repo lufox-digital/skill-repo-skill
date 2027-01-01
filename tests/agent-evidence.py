@@ -109,6 +109,117 @@ class EvidenceTests(unittest.TestCase):
         """Evaluate the current fixture through the public validation API."""
         return MODULE.evaluate(self.record, self.root)
 
+    def test_manifest_and_balanced_experiments(self):
+        spec = {
+            "schema_version": 1,
+            "skill": "review",
+            "change": "IMP",
+            "cases": [{"id": k, "category": k} for k in sorted(MODULE.CATEGORIES)],
+        }
+        self.assertEqual(MODULE.manifest(spec)["behavior"], "unmeasured")
+        spec["cases"].pop()
+        with self.assertRaises(ValueError):
+            MODULE.manifest(spec)
+        trials = []
+        for arm in ("before", "after"):
+            for n in range(2):
+                run_id = arm + str(n)
+                record = dict(self.record, arm=arm, split="holdout", run_id=run_id)
+                trials.append(
+                    {
+                        "provider": "synthetic",
+                        "record": self.artifact(run_id, record),
+                        "active_controls": ["policy"],
+                        "cost_usd": 1,
+                        "seconds": 2,
+                    }
+                )
+        experiment = {"mandatory_controls": ["policy"], "trials": trials}
+        self.assertEqual(
+            MODULE.experiment(experiment, self.root)["groups"][0]["passed"], 2
+        )
+        trials[0]["active_controls"] = []
+        with self.assertRaises(ValueError):
+            MODULE.experiment(experiment, self.root)
+
+    def suite_fixture(self, base, tested):
+        cases = {}
+        for category in sorted(MODULE.CATEGORIES):
+            run = copy.deepcopy(self.record)
+            run.update(
+                run_id=category,
+                case_id=category,
+                category=category,
+                candidate="IMP",
+                baseline=base,
+            )
+            run["provenance"]["skill_revision"] = tested
+            if category == "negative":
+                run["evaluation"] = "selection"
+                run["expected"] = {"skill": "review", "should_trigger": False}
+                trace = copy.deepcopy(self.trace)
+                trace["steps"][0]["tool_calls"][0]["arguments"]["skill"] = "unrelated"
+                run["trajectory"] = self.artifact("other.json", trace)
+                run.pop("outcome")
+            cases[category] = self.artifact(category + ".json", run)
+        return {
+            "schema_version": 1,
+            "skill": "review",
+            "candidate": "IMP",
+            "harness": "harness-revision",
+            "base": base,
+            "tested": tested,
+            "dependencies": ["policy"],
+            "cases": cases,
+        }
+
+    def test_suite_scope(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+
+        def git(*args):
+            return (
+                subprocess.check_output(
+                    [
+                        "git",
+                        "-c",
+                        "user.name=Test",
+                        "-c",
+                        "user.email=test@example.invalid",
+                        "-c",
+                        "commit.gpgsign=false",
+                        *args,
+                    ],
+                    cwd=repo,
+                    env={
+                        k: v for k, v in os.environ.items() if not k.startswith("GIT_")
+                    },
+                )
+                .decode()
+                .strip()
+            )
+
+        def commit(name, value):
+            (repo / name).write_text(value)
+            git("add", name)
+            git("commit", "-qm", "test")
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        base = commit("policy", "original")
+        tested = commit("skill", "test")
+        spec = self.suite_fixture(base, tested)
+        self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
+        commit("unrelated", "change")
+        self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
+        commit("policy", "modified")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            MODULE.suite_result(spec, self.root, repo)
+        commit("policy", "original")
+        commit("skill", "different")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            MODULE.suite_result(spec, self.root, repo)
+
     def test_completed_task_uses_trace_and_outcome(self):
         """Completed task uses trace and outcome."""
         self.assertEqual(self.evaluate()["verdict"], "pass")

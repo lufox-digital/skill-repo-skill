@@ -53,7 +53,12 @@ SKILL_FILES=()
 if [[ -f "$REPO_DIR/SKILL.md" ]]; then
     SKILL_FILES+=("$REPO_DIR/SKILL.md")
 fi
+validator_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for f in "$REPO_DIR"/skills/*/SKILL.md; do
+    manifest="$(dirname "$f")/evals/behavior-manifest.json"
+    if [[ -f "$manifest" ]]; then
+        (cd "$REPO_DIR" && python3 -I "$validator_dir/validate-agent-evidence.py" --manifest "skills/$(basename "$(dirname "$f")")/evals/behavior-manifest.json") || error "invalid behavioral manifest: $manifest"
+    fi
     if [[ -f "$f" ]]; then
         # A skills/<name>/SKILL.md that is the root file (symlink or hardlink)
         # would otherwise be reported twice under two names.
