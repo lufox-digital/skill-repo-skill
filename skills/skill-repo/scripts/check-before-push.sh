@@ -35,6 +35,7 @@ set -uo pipefail
 case "${1:-}" in
   -h|--help) sed -n '5,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
   -*) echo "ERROR: unknown option $1" >&2; exit 2 ;;
+  *) ;;
 esac
 [[ $# -le 1 ]] || { echo "ERROR: one checkout at a time, got $#" >&2; exit 2; }
 # An empty variable must not check the current directory instead.
@@ -43,14 +44,35 @@ command -v python3 >/dev/null || { echo "ERROR: python3 is missing, the checks o
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 cd "${1:-.}" || exit 2
-# An empty list of files must mean "none", never "git did not answer".
-# New files count before "git add" too, files that git ignores do not.
-if ! tracked=$(git -c core.quotePath=false ls-files --cached --others --exclude-standard 2>&1); then
-  echo "ERROR: $PWD is no git checkout: $tracked" >&2
-  exit 2
-fi
+REPO="$PWD"
 WORK="$(mktemp -d)" || exit 2
 trap 'rm -rf "$WORK"' EXIT
+# An empty list of files must mean "none", never "git did not answer".
+# New files count before "git add" too, files that git ignores do not.
+if ! git ls-files --cached --others --exclude-standard -z >"$WORK/list" 2>"$WORK/error"; then
+  echo "ERROR: $PWD is no git checkout: $(cat "$WORK/error")" >&2
+  exit 2
+fi
+markdown=()
+python=""
+: >"$WORK/present"
+while IFS= read -r -d '' f; do
+  # A file that is deleted but not yet committed is still in the list.
+  [[ -f "$f" || -L "$f" ]] || continue
+  printf './%s\0' "$f" >>"$WORK/present"
+  # ":" in front: markdownlint-cli2 then takes the name as it is, not as a glob.
+  case "$f" in
+    *.[Mm][Dd]|*.[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn]) markdown+=(":$f") ;;
+    *.py) python=1 ;;
+  esac
+done <"$WORK/list"
+# The linters run on a copy: "fix = true" in a configuration would change the
+# files of the checkout, and a .venv there would answer for a missing import.
+mkdir "$WORK/copy" || exit 2
+if [[ -s "$WORK/present" ]] && ! tar --null -T "$WORK/present" -cf - | tar -xf - -C "$WORK/copy"; then
+  echo "ERROR: the files of $PWD cannot be copied" >&2
+  exit 2
+fi
 
 findings=""
 broken=""
@@ -71,30 +93,25 @@ run() {
 run validate-skill bash "$HERE/validate-skill.sh" .
 run plugin-manifest bash "$HERE/sync-plugin-manifest.sh" --check
 
-if grep -qiE '\.(md|markdown)$' <<<"$tracked"; then
+cd "$WORK/copy" || exit 2
+if ((${#markdown[@]})); then
   config=()
   # The same default as the step "Markdown lint defaults" of validate.yml.
   if [[ ! -f .markdownlint-cli2.jsonc && ! -f .markdownlint-cli2.yaml && ! -f .markdownlint.jsonc && ! -f .markdownlint.json ]]; then
     echo '{"config":{"MD013":false,"MD024":false,"MD033":false,"MD036":false,"MD040":false,"MD041":false,"MD060":false}}' >"$WORK/.markdownlint-cli2.jsonc"
     config=(--config "$WORK/.markdownlint-cli2.jsonc")
   fi
-  files=()
-  # ":" in front: markdownlint-cli2 then takes the name as it is, not as a glob.
-  while IFS= read -r -d '' f; do
-    [[ -f "$f" ]] && files+=(":$f")
-  done < <(git ls-files --cached --others --exclude-standard -z -- '*.md' '*.markdown')
-  # Installed in a directory of its own: inside the checkout, npx takes the
+  # Installed in a directory of its own: inside the copy, npx takes the
   # registry from its .npmrc and the program from its node_modules.
   if (cd "$WORK" && npm install --prefix "$WORK" --ignore-scripts --no-audit --no-fund --silent markdownlint-cli2@latest >&2); then
-    run markdownlint "$WORK/node_modules/.bin/markdownlint-cli2" ${config[@]+"${config[@]}"} --no-globs ${files[@]+"${files[@]}"}
+    run markdownlint "$WORK/node_modules/.bin/markdownlint-cli2" ${config[@]+"${config[@]}"} --no-globs "${markdown[@]}"
   else
     broken+=" markdownlint (npm install failed),"
   fi
 fi
 
-if grep -qE '\.py$' <<<"$tracked"; then
+if [[ -n "$python" ]]; then
   unset VIRTUAL_ENV CONDA_PREFIX
-  export RUFF_CACHE_DIR="$WORK/ruff"
   # uvx ends with 1 when it cannot load a tool, and 1 is a finding of the tool.
   if uvx --no-build ruff@latest --version >/dev/null; then
     run ruff-check uvx --no-build ruff@latest check --extend-exclude .skill-repo-tools .
@@ -102,14 +119,13 @@ if grep -qE '\.py$' <<<"$tracked"; then
   else
     broken+=" ruff (uvx cannot load it),"
   fi
-  # ty takes imports from a .venv in the checkout, which the pipeline does not
-  # have. An empty environment that is active comes before it.
-  if uvx --no-build ty@latest --version >/dev/null && python3 -I -m venv --without-pip "$WORK/venv"; then
-    VIRTUAL_ENV="$WORK/venv" run ty uvx --no-build ty@latest check --exclude .skill-repo-tools .
+  if uvx --no-build ty@latest --version >/dev/null; then
+    run ty uvx --no-build ty@latest check --exclude .skill-repo-tools .
   else
-    broken+=" ty (uvx cannot load it, or python3 has no venv),"
+    broken+=" ty (uvx cannot load it),"
   fi
 fi
+cd "$REPO" || exit 2
 
 [[ -z "$(git status --porcelain 2>&1)" ]] \
   || echo "NOTE: the checkout has changes that are not committed. This checked the files, not the commits." >&2

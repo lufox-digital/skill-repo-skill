@@ -715,7 +715,7 @@ fr_manifest() {
                  # after the approval: a changed exit code is no fix.
                  ([(.files // [])[] | select(test("(^|/)(scripts|hooks)/") and (test($unshipped) | not))] as $run
                   | if ($cls | IN("BUMP", "OWN-PR-OPEN")) and ($run | length) > 0
-                    then "scripts or hooks changed: " + ($run[:5] | join(", "))
+                    then "scripts or hooks changed: " + ($run[:5] | join(", ") | gsub("\\|"; "¦"))
                          + (if ($run | length) > 5 then ", …" else "" end)
                          + " — did an exit code, an option, an output format or a hook decision change its meaning? Then the first number of the version rises (below 1.0.0 the second)"
                     else empty end),

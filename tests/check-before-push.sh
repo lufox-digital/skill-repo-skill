@@ -44,14 +44,16 @@ cp "$WORK/mdlint" "\$2/node_modules/.bin/markdownlint-cli2"
 STUB
 cat >"$WORK/mdlint" <<STUB
 #!/usr/bin/env bash
-echo "markdownlint-cli2 \$*" >>"$WORK/log"
+echo "markdownlint-cli2\$(printf ' [%s]' "\$@")" >>"$WORK/log"
+[ -z "\${FIX:-}" ] || echo fixed >>README.md
 while [ \$# -gt 0 ]; do [ "\$1" = --config ] && cp "\$2" "$WORK/config"; shift; done
 exit "\${RC_mdlint:-0}"
 STUB
 cat >"$WORK/bin/uvx" <<STUB
 #!/usr/bin/env bash
 case "\$*" in *ruff*--version) exit "\${RC_ruffload:-0}" ;; *--version) exit "\${RC_tyload:-0}" ;; esac
-echo "uvx \$* venv=\${VIRTUAL_ENV:-none}" >>"$WORK/log"
+echo "uvx \$* venv=\${VIRTUAL_ENV:-none} dotvenv=\$([ -e .venv ] && echo yes || echo no)" >>"$WORK/log"
+[ -z "\${FIX:-}" ] || echo fixed >>a.py
 case "\$*" in *" format "*) exit "\${RC_format:-0}" ;; *ruff*) exit "\${RC_ruff:-0}" ;; *) exit "\${RC_ty:-0}" ;; esac
 STUB
 chmod +x "$WORK/bin/npm" "$WORK/bin/uvx" "$WORK/mdlint"
@@ -65,7 +67,8 @@ echo 'x = 1' >"$repo/a.py"
 git -C "$repo" add .
 echo '# new, not added yet' >"$repo/notes.md"
 echo '# ignored by git' >"$repo/ignored.md"
-echo 'ignored.md' >>"$repo/.git/info/exclude"
+printf '%s\n' ignored.md .venv >>"$repo/.git/info/exclude"
+mkdir "$repo/.venv"
 before=$(git -C "$repo" status --porcelain)
 
 run() { # run [VAR=value...] -- [args]; sets OUT and RC
@@ -84,14 +87,15 @@ run VIRTUAL_ENV=/some/venv -- "$repo"
 check "clean repository: exit 0" 0 "$RC"
 check "and it says so" 1 "$(says 'All checks passed.')"
 check "every check ran" 6 "$(wc -l <"$WORK/log" | tr -d ' ')"
-check "markdownlint gets each tracked file, also one with a space" 1 "$(logged ':README.md :docs/a b.md')"
-check "and a new one that is not added yet" 1 "$(logged ':notes.md')"
+check "markdownlint gets each tracked file, also one with a space" 1 "$(logged '[:README.md] [:docs/a b.md]')"
+check "and a new one that is not added yet" 1 "$(logged '[:notes.md]')"
 check "and not one that git ignores" 0 "$(logged 'ignored.md')"
-check "a venv of the caller is dropped for ruff" 2 "$(logged 'venv=none')"
-check "ty gets an empty environment, so a .venv of the checkout does not count" 1 \
-    "$(grep -c 'ty@latest check .* venv=.*/venv$' "$WORK/log")"
+check "no venv of the caller and no .venv of the checkout counts" 3 "$(logged ' venv=none dotvenv=no')"
 check "uncommitted files are named" 1 "$(says 'NOTE: the checkout has changes that are not committed')"
 check "the checkout is unchanged" "$before" "$(git -C "$repo" status --porcelain)"
+
+run FIX=1 -- "$repo"
+check "a tool that repairs files does not reach the checkout" "# A x = 1" "$(cat "$repo/README.md" "$repo/a.py" | tr '\n' ' ' | sed 's/ $//')"
 
 for rc in RC_validateskill RC_syncpluginmanifest RC_mdlint RC_ruff RC_format RC_ty; do
     run "$rc=1" -- "$repo"
@@ -133,11 +137,18 @@ git -C "$WORK/umlaut" -c user.name=t -c user.email=t@example.invalid commit -q -
 run -- "$WORK/umlaut"
 check "a Python file with an umlaut in its name is checked" 3 "$(logged 'uvx ')"
 check "a clean checkout gets no note" 0 "$(says NOTE)"
+git init -q "$WORK/quoted"
+echo 'x = 1' >"$WORK/quoted/has\"quote.py"
+echo '#Bad' >"$WORK/quoted/BAD.MD"
+echo '# dash' >"$WORK/quoted/-dash.md"
+run -- "$WORK/quoted"
+check "a Python file with a quote in its name is checked" 3 "$(logged 'uvx ')"
+check "so are .MD and a name that starts with a dash" 1 "$(logged '[:-dash.md] [:BAD.MD]')"
 
 echo 'x = 1' >"$WORK/umlaut/new.py"; git -C "$WORK/umlaut" rm -q --cached prüfen.py; rm "$WORK/umlaut/prüfen.py"
 echo '# New' >"$WORK/umlaut/new.md"
 run -- "$WORK/umlaut"
-check "new files that are not added yet are checked" "3 1" "$(logged 'uvx ') $(logged ':new.md')"
+check "new files that are not added yet are checked" "3 1" "$(logged 'uvx ') $(logged '[:new.md]')"
 
 mkdir "$WORK/nogit"
 run GIT_CEILING_DIRECTORIES="$WORK" -- "$WORK/nogit"

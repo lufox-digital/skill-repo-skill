@@ -1205,7 +1205,7 @@ if command -v gh > /dev/null 2>&1; then
         row '.repo = "zero-quiet" | .resolved = "o/zero-quiet" | .claude_plugin = "0.3.4" | .root_plugin = "0.3.4" | .last_tag = "v0.3.4" | .last_release = "v0.3.4" | .ahead = 0 | .nonci = 0'
         row '.repo = "zero-busy" | .resolved = "o/zero-busy" | .claude_plugin = "0.9.3" | .root_plugin = "0.9.3" | .last_tag = "v0.9.3" | .last_release = "v0.9.3"'
         row '.repo = "docs-only" | .resolved = "o/docs-only" | .files = ["README.md","docs/a.md","tests/t.sh"] | .nonci = 3 | .shipped = 0 | .renames_counted = true'
-        row '.repo = "scripted" | .resolved = "o/scripted" | .files = ["skills/a/scripts/b.sh","hooks/hooks.json","tests/scripts/t.sh","skills/a/SKILL.md"] | .nonci = 4 | .shipped = 3 | .renames_counted = true'
+        row '.repo = "scripted" | .resolved = "o/scripted" | .files = ["skills/a/scripts/b|c.sh","hooks/hooks.json","tests/scripts/t.sh","skills/a/SKILL.md"] | .nonci = 4 | .shipped = 3 | .renames_counted = true'
         row '.repo = "worded" | .resolved = "o/worded" | .files = ["skills/a/SKILL.md","tests/scripts/t.sh"] | .nonci = 2 | .shipped = 1 | .renames_counted = true'
         row '.repo = "pj-private" | .resolved = "o/pj-private" | .files = ["package.json"] | .inert = ["package.json"] | .nonci = 1 | .shipped = 0 | .renames_counted = true'
         row '.repo = "zero-docs" | .resolved = "o/zero-docs" | .claude_plugin = "0.4.0" | .root_plugin = "0.4.0" | .last_tag = "v0.4.0" | .last_release = "v0.4.0" | .files = ["README.md"] | .nonci = 1 | .shipped = 0 | .renames_counted = true'
@@ -1267,7 +1267,7 @@ if command -v gh > /dev/null 2>&1; then
     check "manifest: host tag rules are rendered for the operator" yes \
         "$(grep -q 'tag rules: 12:' "$MWD/manifest.md" && echo yes || echo no)"
     check "manifest: changed scripts and hooks ask for the version step, without the tests" yes \
-        "$(grep -q '| scripted | BUMP |.*scripts or hooks changed: skills/a/scripts/b.sh, hooks/hooks.json — did an exit code' "$MWD/manifest.md" && echo yes || echo no)"
+        "$(grep -q '| scripted | BUMP |.*scripts or hooks changed: skills/a/scripts/b¦c.sh, hooks/hooks.json — did an exit code' "$MWD/manifest.md" && echo yes || echo no)"
     check "manifest: a delta without them asks nothing" "yes no" \
         "$(grep -q '| worded | BUMP |' "$MWD/manifest.md" && echo yes || echo no) $(grep -q '| worded |.*scripts or hooks changed' "$MWD/manifest.md" && echo yes || echo no)"
     check "manifest: pipe chars in rules are escaped so the table survives" yes \
