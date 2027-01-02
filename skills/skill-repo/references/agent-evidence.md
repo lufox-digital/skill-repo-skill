@@ -157,7 +157,7 @@ All modes read local JSON within the current directory. Use the same CLI
 and artifact objects (path and sha256) as for individual runs.
 
 - Put an optional behavior-manifest.json in the skill's evals directory.
-  Ordinary validation calls `--manifest FILE`. Use schema_version 1, skill,
+  The standalone hook checks the same contract as `--manifest FILE`. Use schema_version 1, skill,
   change and cases with unique id and category. Use positive, negative,
   regression and exceptional. Document omissions by category under
   justifications. Structural success leaves behavior unmeasured.
@@ -169,6 +169,8 @@ and artifact objects (path and sha256) as for individual runs.
   validation or holdout on the after arm. Only negative may use selection
   alone. Retain the same suite for the integrated HEAD. The gate checks
   tracked changes plus declared prerequisites, including modes and removals.
+  Initialize scoped submodules before validation. Parent replacements and
+  working-tree executable changes invalidate the evidence.
   Supply the entire affected directory when additions could change behavior.
   Rerun after changing external prerequisites or the harness. Treat missing
   history, incomplete evidence and every nonzero exit as a blocked required

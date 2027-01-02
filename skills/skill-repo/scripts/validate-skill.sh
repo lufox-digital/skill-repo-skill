@@ -49,26 +49,80 @@ echo "========================================"
 # matrix-communication sat at 896 words, over the cap, for as long as the repo
 # existed (issue #214). Every skill found is validated and every finding counts
 # toward the exit code.
+# Hooks also download this script alone. Never execute a sibling from the
+# download directory. tests/agent-evidence.py checks parity with the CLI.
+check_manifest() {
+    local manifest
+    manifest="$(dirname "$1")/evals/behavior-manifest.json"
+    [[ -f "$manifest" ]] || return 0
+    if ! python3 -I - "$REPO_DIR" "$manifest" <<'PY_MANIFEST'
+import json
+import sys
+from pathlib import Path
+
+def require(condition, message):
+    """Reject evidence that violates a contract prerequisite."""
+    if not condition:
+        raise ValueError(message)
+
+
+def nonempty(value):
+    """Accept only nonblank string identifiers and provenance."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+CATEGORIES = ['exceptional', 'negative', 'positive', 'regression']
+CATEGORIES = set(CATEGORIES)
+
+def manifest(spec):
+    require(
+        spec["schema_version"] == 1
+        and nonempty(spec["skill"])
+        and nonempty(spec["change"]),
+        "invalid manifest",
+    )
+    cases = spec["cases"]
+    require(isinstance(cases, list) and cases, "missing cases")
+    ids = set()
+    covered = set()
+    for case in cases:
+        require(
+            nonempty(case["id"])
+            and case["id"] not in ids
+            and case["category"] in CATEGORIES,
+            "invalid case",
+        )
+        ids.add(case["id"])
+        covered.add(case["category"])
+    for category in CATEGORIES - covered:
+        require(
+            nonempty(spec.get("justifications", {}).get(category)),
+            f"missing {category}",
+        )
+    return {"structural": "valid", "behavior": "unmeasured"}
+
+
+try:
+    source = Path(sys.argv[2]).resolve(strict=True)
+    source.relative_to(Path(sys.argv[1]).resolve(strict=True))
+    manifest(json.loads(source.read_text(encoding="utf-8")))
+except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+    raise SystemExit(str(exc))
+PY_MANIFEST
+    then
+        error "invalid behavioral manifest: $manifest"
+    fi
+}
+
 SKILL_FILES=()
-if [[ -f "$REPO_DIR/SKILL.md" ]]; then
-    SKILL_FILES+=("$REPO_DIR/SKILL.md")
-fi
-validator_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for f in "$REPO_DIR"/skills/*/SKILL.md; do
+for f in "$REPO_DIR/SKILL.md" "$REPO_DIR"/skills/*/SKILL.md; do
     if [[ -f "$f" ]]; then
-        # A skills/<name>/SKILL.md that is the root file (symlink or hardlink)
-        # would otherwise be reported twice under two names.
+        check_manifest "$f"
+        # Aliases may have distinct manifests even when the skill is shared.
         if [[ ${#SKILL_FILES[@]} -gt 0 && "$f" -ef "${SKILL_FILES[0]}" ]]; then
             continue
         fi
         SKILL_FILES+=("$f")
-    fi
-done
-
-for skill_path in "${SKILL_FILES[@]}"; do
-    manifest="$(dirname "$skill_path")/evals/behavior-manifest.json"
-    if [[ -f "$manifest" ]]; then
-        (cd "$REPO_DIR" && python3 -I "$validator_dir/validate-agent-evidence.py" --manifest "${manifest#"$REPO_DIR"/}") || error "invalid behavioral manifest: $manifest"
     fi
 done
 

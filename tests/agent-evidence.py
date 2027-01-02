@@ -180,6 +180,14 @@ class EvidenceTests(unittest.TestCase):
             "cases": cases,
         }
 
+    def test_standalone_manifest(self):
+        import inspect
+
+        shell = SCRIPT.with_name("validate-skill.sh").read_text()
+        for helper in (MODULE.require, MODULE.nonempty, MODULE.manifest):
+            self.assertIn(inspect.getsource(helper).strip(), shell)
+        self.assertIn("CATEGORIES = " + repr(sorted(MODULE.CATEGORIES)), shell)
+
     def test_suite_scope(self):
         repo = self.root / "repo"
         repo.mkdir()
@@ -220,6 +228,11 @@ class EvidenceTests(unittest.TestCase):
         tested = commit("skill", "test")
         spec = self.suite_fixture(base, tested)
         self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
+        git("config", "core.filemode", "false")
+        (repo / "skill").chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "executable"):
+            MODULE.suite_result(spec, self.root, repo)
+        (repo / "skill").chmod(0o644)
         (repo / "nested").mkdir()
         with self.assertRaisesRegex(ValueError, "repository root"):
             MODULE.suite_result(dict(spec, dependencies=[]), self.root, repo / "nested")
@@ -247,6 +260,29 @@ class EvidenceTests(unittest.TestCase):
         commit("skill", "different")
         with self.assertRaisesRegex(ValueError, "stale"):
             MODULE.suite_result(spec, self.root, repo)
+
+        (repo / "gone").mkdir()
+        (repo / "other").mkdir()
+        commit("other/skill", "restored")
+        original = commit("gone/skill", "removed")
+        git("rm", "-q", "gone/skill")
+        git("commit", "-qm", "remove")
+        removed = self.suite_fixture(original, git("rev-parse", "HEAD"))
+        self.assertEqual(
+            MODULE.suite_result(removed, self.root, repo)["verdict"], "pass"
+        )
+        (repo / "gone").symlink_to("other")
+        git("add", "gone")
+        git("commit", "-qm", "redirect")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            MODULE.suite_result(removed, self.root, repo)
+        original = git("rev-parse", "HEAD")
+        git("update-index", "--add", "--cacheinfo", f"160000,{original},component")
+        git("commit", "-qm", "gitlink")
+        (repo / "component").mkdir()
+        missing = self.suite_fixture(original, git("rev-parse", "HEAD"))
+        with self.assertRaisesRegex(ValueError, "submodule"):
+            MODULE.suite_result(missing, self.root, repo)
 
     def test_completed_task_uses_trace_and_outcome(self):
         """Completed task uses trace and outcome."""

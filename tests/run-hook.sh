@@ -126,5 +126,25 @@ while read -r _ name; do
     check "$name works as a single file" 0 "$?"
 done <<<"$entries"
 
+# The downloaded validator must work alone, including aliased skill files.
+# These fixtures intentionally have no plugin metadata. Inspect manifest errors only.
+sample="$WORK/sample"
+nested="$sample/skills/demo"
+mkdir -p "$nested/evals" "$sample/evals"
+echo '# Demo' >"$nested/SKILL.md"
+ln -s skills/demo/SKILL.md "$sample/SKILL.md"
+cp "$ROOT/skills/skill-repo/scripts/validate-skill.sh" "$main/"
+manifest_errors() {
+    TMPDIR="$WORK/tmp" SKILL_REPO_SCRIPTS_URL="file://$main" bash "$pinned/scripts/run-hook.sh" validate-skill.sh "$sample" >"$WORK/log" 2>&1
+    grep -c 'invalid behavioral manifest:' "$WORK/log"
+}
+echo '{"schema_version":1,"skill":"demo","change":"test","cases":[{"id":"a","category":"positive"}],"justifications":{"negative":"n","regression":"r","exceptional":"e"}}' >"$sample/evals/behavior-manifest.json"
+cp "$sample/evals/behavior-manifest.json" "$nested/evals/"
+check "valid manifests work with a standalone hook" 0 "$(manifest_errors)"
+echo '{}' >"$nested/evals/behavior-manifest.json"
+check "nested manifest checked despite root alias" 1 "$(manifest_errors)"
+echo '{}' >"$sample/evals/behavior-manifest.json"
+check "both invalid manifests reported" 2 "$(manifest_errors)"
+
 if [ "$fail" = 0 ]; then echo "run-hook: all checks passed"; else echo "run-hook: FAILED"; fi
 exit "$fail"

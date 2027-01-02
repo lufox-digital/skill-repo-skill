@@ -536,7 +536,7 @@ def suite_result(spec, root, repo):
         "invalid dependency paths",
     )
     scope = sorted(set(changed + [str(Path(p)) for p in deps]))
-    original, installed = verify_scope(git, scope, deps, base, tested, head)
+    original, installed = verify_scope(git, scope, deps, base, tested, head, repo)
     results = suite_cases(spec, root, base, tested)
 
     def sha(data):
@@ -565,15 +565,39 @@ def suite_result(spec, root, repo):
     }
 
 
-def verify_scope(git, scope, deps, base, tested, head):
+def check_checkout(repo, installed):
+    """Check installed types even when status ignores mode changes."""
+    for row in installed.split(b"\0"):
+        if not row:
+            continue
+        meta, name = row.split(b"\t", 1)
+        path = repo / name.decode("utf-8", errors="surrogateescape")
+        mode = meta.split()[0]
+        if mode == b"160000":
+            require(
+                path.is_dir() and (path / ".git").exists(), "missing scoped submodule"
+            )
+        elif mode in (b"100644", b"100755"):
+            require(
+                path.is_file()
+                and bool(path.lstat().st_mode & 0o100) == (mode == b"100755"),
+                "working tree executable mode changed",
+            )
+
+
+def verify_scope(git, scope, deps, base, tested, head, repo):
     """Match literal paths in Git output. Evidence paths never become arguments."""
     from pathlib import PurePosixPath
 
     watched = {PurePosixPath(p) for p in scope}
 
+    parents = {parent for item in watched for parent in item.parents}
+
     def ancestors(name):
         path = PurePosixPath(name.decode("utf-8", errors="surrogateescape"))
-        return watched.intersection((path, *path.parents))
+        return watched.intersection((path, *path.parents)) or (
+            {path} if path in parents else set()
+        )
 
     def tree(revision):
         entries = []
@@ -596,6 +620,7 @@ def verify_scope(git, scope, deps, base, tested, head):
             require(not ancestors(row[2:]), "unsafe index flags in scope")
     status = git(
         "status",
+        "--ignore-submodules=none",
         "--porcelain=v1",
         "-z",
         "--no-renames",
@@ -606,6 +631,7 @@ def verify_scope(git, scope, deps, base, tested, head):
         not any(ancestors(row[3:]) for row in status.split(b"\0") if row),
         "uncommitted changes in scope",
     )
+    check_checkout(repo, installed)
     return tree(base)[0], installed
 
 
