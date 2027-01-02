@@ -210,6 +210,13 @@ class EvidenceTests(unittest.TestCase):
         tested = commit("skill", "test")
         spec = self.suite_fixture(base, tested)
         self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
+        (repo / "policy").write_text("dirty")
+        with self.assertRaisesRegex(ValueError, "uncommitted"):
+            MODULE.suite_result(spec, self.root, repo)
+        (repo / "policy").write_text("original")
+        for dep in ("--version", "../policy", "missing"):
+            with self.assertRaises(ValueError):
+                MODULE.suite_result(dict(spec, dependencies=[dep]), self.root, repo)
         commit("unrelated", "change")
         self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
         commit("policy", "modified")

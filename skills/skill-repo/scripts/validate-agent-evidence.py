@@ -521,18 +521,8 @@ def suite_result(spec, root, repo):
         ),
         "invalid dependency paths",
     )
-    scope = sorted(set(changed + deps))
-
-    def tree(rev):
-        return git("ls-tree", "-rz", rev, "--", *scope)
-
-    for path in deps:
-        require(git("ls-tree", "-rz", tested, "--", path), "unknown prerequisite")
-    require(tree(tested) == tree(head), "stale evidence")
-    require(
-        not git("status", "--porcelain", "--untracked-files=all", "--", *scope),
-        "uncommitted changes in scope",
-    )
+    scope = sorted(set(changed + [str(Path(p)) for p in deps]))
+    original, installed = verify_scope(git, scope, deps, base, tested, head)
     results = suite_cases(spec, root, base, tested)
 
     def sha(data):
@@ -549,9 +539,9 @@ def suite_result(spec, root, repo):
         "tested": tested,
         "head": head,
         "base": base,
-        "original": sha(tree(base)),
+        "original": sha(original),
         "scope": scope,
-        "installed": sha(tree(tested)),
+        "installed": sha(installed),
         "patch": sha(
             git("diff", "--binary", "--no-ext-diff", "--no-textconv", base, tested)
         ),
@@ -559,6 +549,41 @@ def suite_result(spec, root, repo):
         "cases": results,
         "verdict": verdict,
     }
+
+
+def verify_scope(git, scope, deps, base, tested, head):
+    """Match literal paths in Git output. Evidence paths never become arguments."""
+    from pathlib import PurePosixPath
+
+    watched = {PurePosixPath(p) for p in scope}
+
+    def ancestors(name):
+        path = PurePosixPath(name.decode("utf-8", errors="surrogateescape"))
+        return watched.intersection((path, *path.parents))
+
+    def tree(revision):
+        entries = []
+        seen = set()
+        for row in git("ls-tree", "-rz", revision).split(b"\0"):
+            if not row:
+                continue
+            matches = ancestors(row.split(b"\t", 1)[1])
+            if matches:
+                seen.update(matches)
+                entries.append(row)
+        return b"\0".join(entries), seen
+
+    installed, present = tree(tested)
+    require(all(PurePosixPath(d) in present for d in deps), "unknown prerequisite")
+    require(installed == tree(head)[0], "stale evidence")
+    status = git(
+        "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"
+    )
+    require(
+        not any(ancestors(row[3:]) for row in status.split(b"\0") if row),
+        "uncommitted changes in scope",
+    )
+    return tree(base)[0], installed
 
 
 def suite_cases(spec, root, base, tested):
