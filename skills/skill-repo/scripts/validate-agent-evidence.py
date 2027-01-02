@@ -400,6 +400,18 @@ def manifest(spec):
     return {"structural": "valid", "behavior": "unmeasured"}
 
 
+def require_comparisons(groups):
+    arms = {}
+    for arm, provider, model, _revision, harness, effort, tools in groups:
+        config = (provider, model, harness, effort, tools)
+        arms.setdefault(config, set()).add(arm)
+    for pair in arms.values():
+        require(
+            "after" in pair and bool(pair & {"before", "without"}),
+            "missing comparison arm",
+        )
+
+
 def experiment(spec, root):
     """Compare captured, independently graded holdout trials, never disable controls."""
     import math
@@ -461,6 +473,7 @@ def experiment(spec, root):
                 "invalid measurement",
             )
             group[field] += value
+    require_comparisons(groups)
     require(
         len(groups) >= 2
         and all(counts == next(iter(tasks.values())) for counts in tasks.values()),
@@ -504,6 +517,7 @@ def suite_result(spec, root, repo):
         )
         return rev
 
+    require(git("rev-parse", "--show-prefix") == b"\n", "supply the repository root")
     base, tested = commit_id(spec["base"]), commit_id(spec["tested"])
     head = git("rev-parse", "HEAD").decode().strip()
     changed = (
@@ -564,7 +578,7 @@ def verify_scope(git, scope, deps, base, tested, head):
     def tree(revision):
         entries = []
         seen = set()
-        for row in git("ls-tree", "-rz", revision).split(b"\0"):
+        for row in git("ls-tree", "--full-tree", "-rz", revision).split(b"\0"):
             if not row:
                 continue
             matches = ancestors(row.split(b"\t", 1)[1])
@@ -576,8 +590,17 @@ def verify_scope(git, scope, deps, base, tested, head):
     installed, present = tree(tested)
     require(all(PurePosixPath(d) in present for d in deps), "unknown prerequisite")
     require(installed == tree(head)[0], "stale evidence")
+    flags = git("ls-files", "-v", "-z")
+    for row in flags.split(b"\0"):
+        if row and (row[:1].islower() or row[:1] == b"S"):
+            require(not ancestors(row[2:]), "unsafe index flags in scope")
     status = git(
-        "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--no-renames",
+        "--untracked-files=all",
+        "--ignored",
     )
     require(
         not any(ancestors(row[3:]) for row in status.split(b"\0") if row),

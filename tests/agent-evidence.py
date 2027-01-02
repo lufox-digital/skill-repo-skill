@@ -138,6 +138,13 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(
             MODULE.experiment(experiment, self.root)["groups"][0]["passed"], 2
         )
+        with self.assertRaisesRegex(ValueError, "comparison"):
+            MODULE.experiment(dict(experiment, trials=trials[2:]), self.root)
+        with self.assertRaisesRegex(ValueError, "comparison"):
+            MODULE.experiment(
+                dict(experiment, trials=[dict(trials[0], provider="other"), trials[2]]),
+                self.root,
+            )
         trials[0]["active_controls"] = []
         with self.assertRaises(ValueError):
             MODULE.experiment(experiment, self.root)
@@ -206,10 +213,24 @@ class EvidenceTests(unittest.TestCase):
             return git("rev-parse", "HEAD")
 
         git("init", "-q")
+        (repo / "rules").mkdir()
+        commit("rules/required", "rule")
+        commit(".gitignore", "rules/local.md\n")
         base = commit("policy", "original")
         tested = commit("skill", "test")
         spec = self.suite_fixture(base, tested)
         self.assertEqual(MODULE.suite_result(spec, self.root, repo)["verdict"], "pass")
+        (repo / "nested").mkdir()
+        with self.assertRaisesRegex(ValueError, "repository root"):
+            MODULE.suite_result(dict(spec, dependencies=[]), self.root, repo / "nested")
+        (repo / "rules/local.md").write_text("ignored")
+        with self.assertRaisesRegex(ValueError, "uncommitted"):
+            MODULE.suite_result(dict(spec, dependencies=["rules"]), self.root, repo)
+        for flag in ("skip-worktree", "assume-unchanged"):
+            git("update-index", "--" + flag, "skill")
+            with self.assertRaisesRegex(ValueError, "index flags"):
+                MODULE.suite_result(spec, self.root, repo)
+            git("update-index", "--no-" + flag, "skill")
         (repo / "policy").write_text("dirty")
         with self.assertRaisesRegex(ValueError, "uncommitted"):
             MODULE.suite_result(spec, self.root, repo)

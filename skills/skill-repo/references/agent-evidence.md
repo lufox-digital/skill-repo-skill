@@ -181,3 +181,8 @@ and artifact objects (path and sha256) as for individual runs.
   Preserve all required controls in the actual runner. The aggregator checks
   declarations and regrades evidence. Its exit status describes completeness.
   Read passed and incomplete counts before deciding whether to adopt.
+
+Each provider, model, harness, effort and tool environment needs its own
+matched comparison arms. Supply the repository root for adoption checks.
+Use a clean checkout. Ignored additions inside a declared directory and
+index flags that hide changes invalidate the result, including generated caches.
