@@ -491,16 +491,20 @@ def suite_result(spec, root, repo):
         and nonempty(spec["harness"]),
         "missing provenance",
     )
-    base, tested = spec["base"], spec["tested"]
-    for rev in [base, tested]:
+
+    def commit_id(rev):
         require(
             isinstance(rev, str) and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", rev),
             "full commit required",
         )
+        rev = bytes.fromhex(rev).hex()
         require(
             git("rev-parse", rev + "^{commit}").decode().strip() == rev,
             "invalid commit",
         )
+        return rev
+
+    base, tested = commit_id(spec["base"]), commit_id(spec["tested"])
     head = git("rev-parse", "HEAD").decode().strip()
     changed = (
         git("diff", "--no-renames", "--name-only", "-z", base, tested)
