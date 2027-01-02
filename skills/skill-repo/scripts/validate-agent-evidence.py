@@ -585,6 +585,27 @@ def check_checkout(repo, installed):
             )
 
 
+def check_worktree(git, ancestors):
+    """Reject hidden index entries and local changes in the watched paths."""
+    flags = git("ls-files", "-v", "-z")
+    for row in flags.split(b"\0"):
+        if row and (row[:1].islower() or row[:1] == b"S"):
+            require(not ancestors(row[2:]), "unsafe index flags in scope")
+    status = git(
+        "status",
+        "--ignore-submodules=none",
+        "--porcelain=v1",
+        "-z",
+        "--no-renames",
+        "--untracked-files=all",
+        "--ignored",
+    )
+    require(
+        not any(ancestors(row[3:]) for row in status.split(b"\0") if row),
+        "uncommitted changes in scope",
+    )
+
+
 def verify_scope(git, scope, deps, base, tested, head, repo):
     """Match literal paths in Git output. Evidence paths never become arguments."""
     from pathlib import PurePosixPath
@@ -614,23 +635,7 @@ def verify_scope(git, scope, deps, base, tested, head, repo):
     installed, present = tree(tested)
     require(all(PurePosixPath(d) in present for d in deps), "unknown prerequisite")
     require(installed == tree(head)[0], "stale evidence")
-    flags = git("ls-files", "-v", "-z")
-    for row in flags.split(b"\0"):
-        if row and (row[:1].islower() or row[:1] == b"S"):
-            require(not ancestors(row[2:]), "unsafe index flags in scope")
-    status = git(
-        "status",
-        "--ignore-submodules=none",
-        "--porcelain=v1",
-        "-z",
-        "--no-renames",
-        "--untracked-files=all",
-        "--ignored",
-    )
-    require(
-        not any(ancestors(row[3:]) for row in status.split(b"\0") if row),
-        "uncommitted changes in scope",
-    )
+    check_worktree(git, ancestors)
     check_checkout(repo, installed)
     return tree(base)[0], installed
 
