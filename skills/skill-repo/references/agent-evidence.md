@@ -150,3 +150,41 @@ supported adjacent includes, as the current service requires.
 The local validator checks consistency and captured events, not their authorship
 or truth. The collector, execution isolation and independent verifier remain
 trust boundaries. It does not run a model or replace Harbor's evaluation.
+
+## Change suites and controlled comparisons
+
+All modes read local JSON within the current directory. Use the same CLI
+and artifact objects (path and sha256) as for individual runs.
+
+- Put an optional behavior-manifest.json in the skill's evals directory.
+  The standalone hook checks the same contract as `--manifest FILE`. Use schema_version 1, skill,
+  change and cases with unique id and category. Use positive, negative,
+  regression and exceptional. Document omissions by category under
+  justifications. Structural success leaves behavior unmeasured.
+- For adoption use `--suite-repo CHECKOUT FILE`. Provide schema_version 1,
+  candidate, skill, harness fingerprint, full base and tested commits,
+  dependencies (a list of prerequisite paths), and cases mapping each
+  category to a hashed run record. For each run add candidate, baseline and
+  category. Set provenance.skill_revision to tested. Use distinct runs from
+  validation or holdout on the after arm. Only negative may use selection
+  alone. Retain the same suite for the integrated HEAD. The gate checks
+  tracked changes plus declared prerequisites, including modes and removals.
+  Initialize scoped submodules before validation. Parent replacements and
+  working-tree executable changes invalidate the evidence.
+  Supply the entire affected directory when additions could change behavior.
+  Rerun after changing external prerequisites or the harness. Treat missing
+  history, incomplete evidence and every nonzero exit as a blocked required
+  check. Only trusted collectors establish the scope and identity of runs.
+- For comparisons use `--experiment FILE`. Supply mandatory_controls,
+  optional (boolean) and trials. Each trial has record (artifact), provider,
+  active_controls, cost_usd and seconds. Use identical holdout task IDs and
+  revisions with equal repetitions for each configuration. Keep graders
+  private. Use before and after, or without for an optional skill.
+  Preserve all required controls in the actual runner. The aggregator checks
+  declarations and regrades evidence. Its exit status describes completeness.
+  Read passed and incomplete counts before deciding whether to adopt.
+
+Each provider, model, harness, effort and tool environment needs its own
+matched comparison arms. Supply the repository root for adoption checks.
+Use a clean checkout. Ignored additions inside a declared directory and
+index flags that hide changes invalidate the result, including generated caches.
