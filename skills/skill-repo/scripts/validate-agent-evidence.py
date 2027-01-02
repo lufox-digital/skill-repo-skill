@@ -529,6 +529,35 @@ def suite_result(spec, root, repo):
         not git("status", "--porcelain", "--untracked-files=all", "--", *scope),
         "uncommitted changes in scope",
     )
+    results = suite_cases(spec, root, base, tested)
+
+    def sha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    verdicts = {r["verdict"] for r in results.values()}
+    verdict = "fail" if "fail" in verdicts else "pass"
+    if "incomplete" in verdicts:
+        verdict = "incomplete"
+    return {
+        "schema_version": 1,
+        "candidate": spec["candidate"],
+        "harness": spec["harness"],
+        "tested": tested,
+        "head": head,
+        "base": base,
+        "original": sha(tree(base)),
+        "scope": scope,
+        "installed": sha(tree(tested)),
+        "patch": sha(
+            git("diff", "--binary", "--no-ext-diff", "--no-textconv", base, tested)
+        ),
+        "suite": sha(json.dumps(spec, sort_keys=True).encode()),
+        "cases": results,
+        "verdict": verdict,
+    }
+
+
+def suite_cases(spec, root, base, tested):
     cases = spec["cases"]
     require(
         set(cases) == {"positive", "negative", "regression", "exceptional"},
@@ -564,31 +593,7 @@ def suite_result(spec, root, repo):
     for field in ("case_id", "run_id"):
         require(len({r[field] for r in results.values()}) == 4, "reused " + field)
 
-    def sha(data):
-        return hashlib.sha256(data).hexdigest()
-
-    verdicts = {r["verdict"] for r in results.values()}
-    return {
-        "schema_version": 1,
-        "candidate": spec["candidate"],
-        "harness": spec["harness"],
-        "tested": tested,
-        "head": head,
-        "base": base,
-        "original": sha(tree(base)),
-        "scope": scope,
-        "installed": sha(tree(tested)),
-        "patch": sha(
-            git("diff", "--binary", "--no-ext-diff", "--no-textconv", base, tested)
-        ),
-        "suite": sha(json.dumps(spec, sort_keys=True).encode()),
-        "cases": results,
-        "verdict": "incomplete"
-        if "incomplete" in verdicts
-        else "fail"
-        if "fail" in verdicts
-        else "pass",
-    }
+    return results
 
 
 def main():
